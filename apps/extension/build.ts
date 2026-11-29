@@ -1,0 +1,92 @@
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { packageWllamaWorker } from "./wllama-build";
+
+const web = new URL("../web/", import.meta.url);
+const output = new URL("./dist/", import.meta.url);
+const webEnvironment = await readFile(new URL(".env.local", web), "utf8").catch(() => "");
+const website = new URL(process.env.SAPO_EXTENSION_WEBSITE_URL ?? "http://127.0.0.1:3000");
+const convex = new URL(
+    process.env.VITE_CONVEX_SITE_URL ??
+        webEnvironment.match(/^VITE_CONVEX_SITE_URL\s*=\s*["']?([^\s"'#]+)/m)?.[1] ??
+        "https://convex.invalid",
+);
+function webOrigin(url: URL) {
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+        throw new Error("Extension endpoints require HTTPS or a loopback address.");
+    }
+    return url.origin;
+}
+
+const websiteOrigin = webOrigin(website);
+const convexOrigin = webOrigin(convex);
+const extensionName = ["localhost", "127.0.0.1", "[::1]"].includes(website.hostname)
+    ? "SAPO (Local)"
+    : "SAPO";
+const hostPermission = (url: URL) => `${url.protocol}//${url.hostname}/*`;
+const manifest = {
+    manifest_version: 3,
+    name: extensionName,
+    version: "0.1.0",
+    description: "Translate or respell selected text on a webpage with SAPO.",
+    minimum_chrome_version: "137",
+    action: {
+        default_popup: "popup.html",
+        default_title: extensionName,
+        default_icon: "sapo-icon.png",
+    },
+    icons: { 128: "sapo-icon.png" },
+    background: { service_worker: "background.js", type: "module" },
+    options_ui: { page: "models.html", open_in_tab: true },
+    permissions: ["activeTab", "contextMenus", "offscreen", "scripting", "storage"],
+    host_permissions: [...new Set([hostPermission(website), hostPermission(convex)])],
+    optional_host_permissions: ["http://*/*", "https://*/*"],
+    content_security_policy: {
+        extension_pages:
+            "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none';",
+    },
+};
+
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+const localWorker = await packageWllamaWorker();
+const build = await Bun.build({
+    plugins: [localWorker.plugin],
+    entrypoints: ["background", "content", "popup", "models", "offscreen"].map((name) =>
+        fileURLToPath(new URL(`./src/${name}.ts`, import.meta.url)),
+    ),
+    outdir: fileURLToPath(output),
+    format: "iife",
+    target: "browser",
+    env: "disable",
+    minify: { syntax: true, whitespace: true },
+    define: {
+        SAPO_WEBSITE_ORIGIN: JSON.stringify(websiteOrigin),
+        SAPO_CONVEX_SITE_ORIGIN: JSON.stringify(convexOrigin),
+    },
+});
+if (!build.success) throw new Error(build.logs.join("\n"));
+
+await Promise.all([
+    writeFile(new URL("manifest.json", output), JSON.stringify(manifest, null, 4) + "\n"),
+    ...["popup.html", "models.html", "offscreen.html", "ui.css", "content.css"].map((file) =>
+        cp(new URL(`./src/${file}`, import.meta.url), new URL(file, output)),
+    ),
+    writeFile(new URL("wllama-worker.js", output), localWorker.worker),
+    cp(new URL("public/pwa/icons/app-192.png", web), new URL("sapo-icon.png", output)),
+    cp(new URL("public/fonts/tinos/Tinos-Regular.woff2", web), new URL("Tinos.woff2", output)),
+    cp(new URL("public/fonts/tinos/LICENSE.txt", web), new URL("Tinos-LICENSE.txt", output)),
+    cp(
+        Bun.resolveSync("@wllama/wllama/esm/wasm/wllama.wasm", import.meta.dir),
+        new URL("wllama.wasm", output),
+    ),
+    cp(
+        Bun.resolveSync("@wllama/wllama/LICENCE", import.meta.dir),
+        new URL("wllama-LICENCE.txt", output),
+    ),
+]);
+console.log(`Built Chrome extension at ${fileURLToPath(output)}`);
+console.log(`Sign-in website: ${websiteOrigin}`);
+if (convex.hostname === "convex.invalid")
+    console.log("Set VITE_CONVEX_SITE_URL to enable online mode.");
