@@ -67,7 +67,7 @@ export type CurrentSubscriptionState = {
     revenuecat_app_user_id?: string;
     revenuecat_customer_id?: string;
     revenuecat_subscription_id?: string;
-    plan_key: SubscriptionPlanKey;
+    plan_key: SubscriptionPlanKey | null;
     has_active_subscription: boolean;
     store_subscription_id?: string;
     store_subscription_period_id?: string;

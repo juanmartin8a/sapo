@@ -2,17 +2,12 @@ import { v } from "convex/values";
 
 import {
     DEFAULT_SUBSCRIPTION_PLAN_LIMITS,
-    SUBSCRIPTION_PLAN_KEYS,
     SUBSCRIPTION_USAGE_OPERATIONS,
     type SubscriptionPlanKey,
     type SubscriptionUsageOperation,
 } from "../../constants/subscriptions";
 import type { MutationCtx } from "../_generated/server";
 
-export const subscriptionPlanKeyValidator = v.union(
-    v.literal(SUBSCRIPTION_PLAN_KEYS.FREE),
-    v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT)
-);
 export const subscriptionUsageOperationValidator = v.union(
     v.literal(SUBSCRIPTION_USAGE_OPERATIONS.TRANSLATE),
     v.literal(SUBSCRIPTION_USAGE_OPERATIONS.RESPELL)

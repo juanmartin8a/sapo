@@ -21,12 +21,12 @@ const activeSubscription = {
 };
 const inactiveSubscription = {
     status: "inactive" as const,
-    planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+    planKey: null,
     accessExpiresAtMs: null,
 };
 const activatingSubscription = {
     status: "activating" as const,
-    planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+    planKey: null,
     accessExpiresAtMs: null,
 };
 
@@ -37,7 +37,7 @@ describe("subscription status store", () => {
             userId: null,
             status: "inactive",
             hasActiveSubscription: false,
-            planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+            planKey: null,
             accessExpiresAtMs: null,
         });
     });
@@ -69,7 +69,7 @@ describe("subscription status store", () => {
         });
     });
 
-    it("keeps the last confirmed free state while activation is pending", () => {
+    it("keeps the last confirmed inactive state while activation is pending", () => {
         const store = useSubscriptionStatusStore.getState();
 
         store.setCurrentUser("user-a");

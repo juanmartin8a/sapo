@@ -7,19 +7,6 @@ import {
 } from "../model/planLimits";
 
 describe("subscription plan limits", () => {
-    it("allows free users only the translation quota", () => {
-        const limits = getDefaultPlanLimits("free");
-
-        expect(resolveOperationLimits("translate", limits)).toEqual({
-            input_limit: 500,
-            monthly_limit: 5_000,
-        });
-        expect(resolveOperationLimits("respell", limits)).toEqual({
-            input_limit: 0,
-            monthly_limit: 0,
-        });
-    });
-
     it("uses the paid translation and respelling quotas", () => {
         const limits = getDefaultPlanLimits("polyglot");
 

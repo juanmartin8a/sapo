@@ -67,7 +67,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           revenuecat_app_user_id: string;
           revenuecat_event_at_ms?: number;
           revenuecat_event_id?: string;
-          signup_at_ms?: number;
           snapshot: {
             access_expires_at_ms?: number;
             entitlement_id?: string;
@@ -105,7 +104,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           now_ms: number;
           revenuecat_app_user_id: string;
           revenuecat_event_at_ms?: number;
-          signup_at_ms?: number;
           sync_attempt_id: string;
           trusted_active_signal?: boolean;
           user_id: string;
@@ -456,7 +454,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           now_ms: number;
           operation: "translate" | "respell";
           req_id: string;
-          signup_at_ms?: number;
           user_id: string;
         },
         any,

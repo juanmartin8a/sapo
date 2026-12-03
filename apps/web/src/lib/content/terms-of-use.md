@@ -44,16 +44,15 @@ Your purchase terms and mandatory consumer rights control. Material price or pai
 
 ## 4. Usage Limits
 
-Current default cloud limits count **input characters**, not output characters or AI tokens:
+Cloud translation, pronunciation respelling, and translate and respell mode require an active **Polyglot** subscription. Quotas count **input characters**.
 
 | Plan     | Translation per request | Respelling per request | Monthly translation | Monthly respelling |
 | -------- | ----------------------: | ---------------------: | ------------------: | -----------------: |
-| Free     |          500 characters |           Not included |    5,000 characters |       Not included |
 | Polyglot |       10,000 characters |       2,000 characters |  500,000 characters | 100,000 characters |
 
 Respelling limits cover both pronunciation respelling and translate and respell mode. A combined request counts its original input once against the respelling allowance, without a separate translation-quota charge. Quota is charged when respelling output starts. Failure or cancellation before then releases the reservation without a charge; failure or cancellation after output starts can leave the charge in place. Statutory remedies for defective services remain available.
 
-Local translation has a **2,000-character per-request limit** and no cloud monthly quota charge. Some displayed symbols contain multiple counted characters. Free quota follows an account-anchored monthly window; paid quota follows the subscription billing cycle. Unused quota does not roll over unless stated. Proportionate technical and abuse-prevention limits may apply.
+Local translation has a **2,000-character per-request limit** and no cloud monthly quota charge. Some displayed symbols contain multiple counted characters. Cloud quota follows the subscription billing cycle. Unused quota does not roll over unless stated. Proportionate technical and abuse-prevention limits may apply.
 
 ## 5. Your Content And Privacy
 

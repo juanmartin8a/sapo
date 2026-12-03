@@ -16,6 +16,9 @@ import Animated, {
 import useTranslationStore from '@/stores/translationStore';
 import { triggerLightImpactHaptic } from '@/lib/haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Link } from 'expo-router';
+import { APP_ROUTES } from '@/constants/routes';
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from '@/constants/subscription';
 
 import { getTranslationFrogDimensions } from "@/utils/translationLayout";
 
@@ -182,7 +185,14 @@ export default function Translate({
                 <View style={{ position: 'relative' }}>
                     <View style={styles.textContainer} onLayout={onTextContainerLayout}>
                         {streamError ? (
-                            <Text style={styles.errorText}>{streamErrorMessage ?? "An error occurred"}</Text>
+                            <>
+                                <Text style={styles.errorText}>{streamErrorMessage ?? "An error occurred"}</Text>
+                                {streamErrorMessage === SUBSCRIPTION_REQUIRED_MESSAGE && (
+                                    <Link href={APP_ROUTES.SUBSCRIPTION} style={styles.subscriptionLink}>
+                                        View Polyglot
+                                    </Link>
+                                )}
+                            </>
                         ) : (
                             <SelectableText
                                 text={displayText}
@@ -267,6 +277,11 @@ const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
         backgroundColor: colors.background,
         fontFamily: TINOS.regular,
         fontWeight: "400",
+    },
+    subscriptionLink: {
+        marginTop: 12,
+        color: colors.text,
+        textDecorationLine: 'underline',
     },
     errorText: {
         color: colors.error,

@@ -4,7 +4,7 @@ import {
     type SubscriptionUsageOperation,
 } from "@sapo/backend/constants/subscriptions";
 
-export { SUBSCRIPTION_PLAN_KEYS } from "@sapo/backend/constants/subscriptions";
+export { SUBSCRIPTION_PLAN_KEYS, SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 
 export const SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE = "Subscription linked elsewhere";
 export const SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE = "Session changed";
@@ -15,7 +15,6 @@ export type { SubscriptionPlanKey };
 export type TransformationOperation = SubscriptionUsageOperation;
 
 export const SUBSCRIPTION_PLAN_DISPLAY_NAMES = {
-    FREE: "free",
     POLYGLOT: "Polyglot",
 } as const;
 

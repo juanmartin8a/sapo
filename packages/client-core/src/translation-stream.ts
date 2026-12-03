@@ -5,8 +5,10 @@ import {
     STREAM_END_MARKER,
     STREAM_ERROR_MARKER,
 } from "@sapo/backend/constants/sapopinguino";
-import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES, SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import type { SubscriptionUsageOperation as TransformationOperation } from "@sapo/backend/constants/subscriptions";
+
+export { SUBSCRIPTION_REQUIRED_MESSAGE };
 
 const STREAM_RESPONSE_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_TIMEOUT_MS = 25_000;
@@ -155,14 +157,7 @@ function getStreamErrorMessageFromCode(
     }
 
     if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED) {
-        return "An active subscription is required.";
-    }
-
-    if (
-        errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED ||
-        status === 429
-    ) {
-        return "Quota limit reached.";
+        return SUBSCRIPTION_REQUIRED_MESSAGE;
     }
 
     if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.INPUT_LIMIT_EXCEEDED) {
@@ -173,6 +168,10 @@ function getStreamErrorMessageFromCode(
         errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS
     ) {
         return "Account deletion is in progress.";
+    }
+
+    if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED || status === 429) {
+        return "Quota limit reached.";
     }
 
     return "An error occurred";

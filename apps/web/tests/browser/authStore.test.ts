@@ -83,7 +83,10 @@ const runtime = {
 };
 Object.assign(globalThis, { __sapoAuthTest: runtime });
 const server = await createTestServer({
-    define: { "import.meta.env.VITE_CONVEX_URL": JSON.stringify("https://test.convex.cloud") },
+    define: {
+        "import.meta.env.VITE_CONVEX_URL": JSON.stringify("https://test.convex.cloud"),
+        "import.meta.env.VITE_CONVEX_SITE_URL": JSON.stringify("https://test.convex.site"),
+    },
     ssr: { noExternal: ["convex", "solid-js"] },
     plugins: [
         {
@@ -447,6 +450,78 @@ test("a plan subscription failure can be recovered by refreshing", async () => {
         listeners[1].update({ has_active_subscription: true });
         flush();
         assert.equal(auth.state.hasActiveSubscription, true);
+    } finally {
+        dispose();
+    }
+});
+
+test("refreshing an inactive plan asks Convex to reconcile without sending translation input", async (context) => {
+    const { auth, dispose } = setup();
+    const request = context.mock.method(globalThis, "fetch", async () =>
+        Response.json({ subscription: { has_active_subscription: true } }),
+    );
+    try {
+        await auth.refreshSession();
+        listeners[0].update({ has_active_subscription: false });
+        flush();
+
+        const refresh = auth.refreshPlan();
+        flush();
+        assert.equal(auth.state.isRefreshingPlan, true);
+        await auth.refreshPlan();
+        await refresh;
+        flush();
+
+        assert.equal(request.mock.callCount(), 1);
+        const [url, init] = request.mock.calls[0].arguments;
+        assert.equal(String(url), "https://test.convex.site/subscription/reconcile");
+        assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer verified-token");
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+            expected_user_id: "first",
+            observed_active: false,
+            accepts_null_plan_key: true,
+            refresh: true,
+        });
+        assert.equal(auth.state.isRefreshingPlan, false);
+        // The HTTP response itself must not grant entitlement.
+        assert.equal(auth.state.hasActiveSubscription, false);
+        listeners[0].update({ has_active_subscription: false, status: "activating" });
+        flush();
+        assert.equal(auth.state.isSubscriptionActivating, true);
+        listeners[0].update({ has_active_subscription: true, status: "active" });
+        flush();
+        assert.equal(auth.state.isSubscriptionActivating, false);
+        assert.equal(auth.state.hasActiveSubscription, true);
+    } finally {
+        dispose();
+    }
+});
+
+test("signing out cancels a plan refresh and discards its result", async (context) => {
+    const { auth, dispose } = setup();
+    let finish!: (response: Response) => void;
+    const request = context.mock.method(
+        globalThis,
+        "fetch",
+        () =>
+            new Promise<Response>((resolve) => {
+                finish = resolve;
+            }),
+    );
+    try {
+        await authenticate(auth);
+        const refresh = auth.refreshPlan();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        await auth.signOut();
+
+        assert.equal(request.mock.calls[0].arguments[1]?.signal?.aborted, true);
+        finish(new Response(null, { status: 503 }));
+        await refresh;
+        flush();
+
+        assert.equal(auth.state.status, "signed_out");
+        assert.equal(auth.state.isRefreshingPlan, false);
+        assert.equal(auth.state.planRefreshError, null);
     } finally {
         dispose();
     }

@@ -244,6 +244,17 @@ describe("runTranslationStream", () => {
         });
     });
 
+    it("distinguishes a per-request input limit from monthly quota", async () => {
+        mockGetConvexAccessTokenWithUserId.mockResolvedValue({ token: "convex-token", userId: "user_1" });
+        mockExpoFetch.mockResolvedValue(textResponse('{"error":"input_limit_exceeded"}', 429));
+
+        await expect(runTranslationStream(createArguments(), createCallbacks())).resolves.toEqual({
+            type: "http-error",
+            status: 429,
+            message: "Input limit reached.",
+        });
+    });
+
     it("maps subscription access errors", async () => {
         mockGetConvexAccessTokenWithUserId.mockResolvedValue({ token: "convex-token", userId: "user_1" });
         mockExpoFetch.mockResolvedValue(textResponse('{"error":"subscription_required"}', 403));
@@ -251,7 +262,7 @@ describe("runTranslationStream", () => {
         await expect(runTranslationStream(createArguments(), createCallbacks())).resolves.toEqual({
             type: "http-error",
             status: 403,
-            message: "An active subscription is required.",
+            message: "Online translation and respelling require an active Polyglot subscription.",
         });
     });
 

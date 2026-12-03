@@ -5,10 +5,8 @@ import type * as WebhookArgs from "../validators/webhook";
 import type { Doc } from "../_generated/dataModel";
 import {
     getBillingCycleWindow,
-    getRequiredAnchoredMonthlyWindow,
     getRequiredBillingCycleWindow,
     isSameLogicalQuotaPeriodWindow,
-    isSameLogicalSubscriptionWindow,
     type SubscriptionWindow,
 } from "./subscriptionWindows";
 import { shouldBlockQuotaUsageForPeriod } from "./quotaAvailability";
@@ -101,7 +99,6 @@ import {
     SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS,
     PENDING_ACTIVE_SIGNAL_TTL_MS,
     SUBSCRIPTION_STATE_RECONCILIATION_LEASE_MS,
-    SUBSCRIPTION_USAGE_OPERATIONS,
 } from "../../constants/subscriptions";
 import { REVENUECAT_TERMINAL_WEBHOOK_EVENT_STATUS_SET } from "../../constants/revenueCat";
 import { USER_DELETION_QUEUE_STATUS } from "../../constants/userDeletion";
@@ -152,8 +149,7 @@ type QuotaPeriodBaseDocument = {
     environment?: string;
 };
 type ResolvedSubscriptionQuotaContext = {
-    existingState: Doc<"subscription_states"> | null;
-    planKey: SubscriptionPlanKey;
+    existingState: Doc<"subscription_states">;
     resolvedPlanLimits: SubscriptionPlanLimits;
     operationLimits: {
         input_limit: number;
@@ -239,7 +235,7 @@ function buildSubscriptionReconciliationLeaseStateFields(
             ? { revenuecat_subscription_id: state.revenuecat_subscription_id }
             : {}),
         has_active_subscription: state.has_active_subscription,
-        plan_key: state.plan_key,
+        plan_key: state.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT ? state.plan_key : null,
         last_synced_at_ms: state.last_synced_at_ms,
         ...(typeof state.billing_cycle_end_at_ms === "number"
             ? { billing_cycle_end_at_ms: state.billing_cycle_end_at_ms }
@@ -264,7 +260,7 @@ function buildSubscriptionReconciliationLeaseStateFields(
 function buildUnchangedSubscriptionStateResult(state: Doc<"subscription_states">) {
     return {
         status: "unchanged" as const,
-        plan_key: state.plan_key,
+        plan_key: state.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT ? state.plan_key : null,
         has_active_subscription: state.has_active_subscription,
         last_synced_at_ms: state.last_synced_at_ms,
         owner_mismatch: false,
@@ -527,6 +523,7 @@ async function getMostRelevantQuotaPeriodForWindow(
 ) {
     const logicalMatches = quotaPeriods.filter(
         (quotaPeriod) =>
+            quotaPeriod.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT &&
             isReusableQuotaPeriod(quotaPeriod) &&
             isSameLogicalQuotaPeriodWindow(quotaPeriod, window)
     );
@@ -587,66 +584,25 @@ async function getMostRelevantQuotaPeriodForWindow(
     );
 }
 
-function getCurrentPaidBillingCycleWindow(
-    existingState:
-        | {
-              has_active_subscription: boolean;
-              billing_cycle_start_at_ms?: number;
-              billing_cycle_end_at_ms?: number;
-              access_expires_at_ms?: number;
-              window_start_at_ms: number;
-              window_end_at_ms: number;
-          }
-        | null,
-    currentTimeMs: number
+function getStoredPaidBillingCycleWindow(
+    existingState: Doc<"subscription_states"> | null
 ) {
-    if (!existingState) {
+    if (
+        !existingState?.has_active_subscription ||
+        existingState.plan_key !== SUBSCRIPTION_PLAN_KEYS.POLYGLOT
+    ) {
         return null;
     }
 
-    const billingCycleStartAtMs =
-        existingState.billing_cycle_start_at_ms ?? existingState.window_start_at_ms;
-    const billingCycleEndAtMs =
-        existingState.billing_cycle_end_at_ms ?? existingState.window_end_at_ms;
-
-    const billingCycleWindow = getBillingCycleWindow(
-        billingCycleStartAtMs,
-        billingCycleEndAtMs
+    const window = getBillingCycleWindow(
+        existingState.billing_cycle_start_at_ms ?? existingState.window_start_at_ms,
+        existingState.billing_cycle_end_at_ms ?? existingState.window_end_at_ms
     );
 
-    if (!billingCycleWindow || !hasUnexpiredSubscriptionAccess(existingState, currentTimeMs)) {
-        return null;
-    }
-
-    return billingCycleWindow;
-}
-
-function resolveFreePeriodAnchorAtMs(args: {
-    existingState:
-        | {
-              has_active_subscription: boolean;
-              billing_cycle_end_at_ms?: number;
-              free_period_anchor_at_ms?: number;
-              window_end_at_ms: number;
-              created_at_ms: number;
-          }
-        | null;
-    signup_at_ms?: number;
-    now_ms: number;
-}) {
-    const billingCycleEndAtMs =
-        args.existingState?.billing_cycle_end_at_ms ?? args.existingState?.window_end_at_ms;
-    const lastPaidPeriodEndAtMs = args.existingState?.has_active_subscription
-        ? billingCycleEndAtMs
-        : undefined;
-
-    return (
-        lastPaidPeriodEndAtMs ??
-        args.existingState?.free_period_anchor_at_ms ??
-        args.signup_at_ms ??
-        args.existingState?.created_at_ms ??
-        args.now_ms
-    );
+    return window && {
+        ...window,
+        store_subscription_period_id: existingState.store_subscription_period_id,
+    };
 }
 
 function resolveNextStoreSubscriptionId(args: {
@@ -707,7 +663,6 @@ const SUBSCRIPTION_STATE_COMPARISON_FIELDS = [
     "billing_cycle_start_at_ms",
     "billing_cycle_end_at_ms",
     "access_expires_at_ms",
-    "free_period_anchor_at_ms",
     "window_type",
     "window_key",
     "window_start_at_ms",
@@ -728,19 +683,17 @@ function hasComparableSubscriptionStateChanged(
 async function getUserDeletionSnapshotRecordByUserId(ctx: DbReaderCtx, userId: string) {
     const state = await getLatestSubscriptionStateByUserId(ctx, userId);
 
-    if (!state) {
+    const currentWindow = getStoredPaidBillingCycleWindow(state);
+    if (!state || !currentWindow) {
         return {
             has_active_subscription: false,
-            revenuecat_app_user_id: undefined,
+            revenuecat_app_user_id: state?.revenuecat_app_user_id,
             current_quota_period_id: undefined,
             store_subscription_id: undefined,
             store_subscription_period_id: undefined,
         };
     }
 
-    const currentWindow = getSubscriptionWindowFromQuotaPeriodSyncSource(
-        buildQuotaPeriodSyncSourceFromSubscriptionState(state)
-    );
     const quotaPeriods = await listQuotaPeriodsByUserIdAndWindowKey(
         ctx,
         userId,
@@ -786,6 +739,7 @@ async function getRestorableFrozenQuotaPeriodByStoreSubscriptionPeriodId(
             [...quotaPeriods]
                 .filter(
                     (quotaPeriod) =>
+                        quotaPeriod.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT &&
                         quotaPeriod.status === "frozen" &&
                         typeof quotaPeriod.restored_at_ms !== "number"
                 )
@@ -869,7 +823,7 @@ async function getQuotaPeriodRestorationTargetForDeletedUser(
     const selectTarget = (quotaPeriods: Doc<"quota_periods">[]) =>
         quotaPeriods
             .filter((quotaPeriod) => {
-                if (quotaPeriod._id === args.frozen_quota_period_id) {
+                if (quotaPeriod.plan_key !== SUBSCRIPTION_PLAN_KEYS.POLYGLOT || quotaPeriod._id === args.frozen_quota_period_id) {
                     return false;
                 }
                 if (quotaPeriod.user_id === null || quotaPeriod.user_id === args.deleted_user_id) {
@@ -928,53 +882,26 @@ async function getQuotaPeriodRestorationTargetForDeletedUser(
 async function resolveCurrentSubscriptionQuotaContext(
     ctx: MutationCtx,
     args: {
-        user_id: string;
+        existingState: Doc<"subscription_states">;
+        resolvedWindow: SubscriptionWindow;
         operation: SubscriptionUsageOperation;
-        signup_at_ms?: number;
         now_ms: number;
     }
 ): Promise<ResolvedSubscriptionQuotaContext> {
-    const existingState = await getLatestSubscriptionStateByUserId(ctx, args.user_id);
-
-    const storedPlanKey: SubscriptionPlanKey =
-        existingState?.plan_key ?? SUBSCRIPTION_PLAN_KEYS.FREE;
-    const paidBillingCycleWindow =
-        storedPlanKey === SUBSCRIPTION_PLAN_KEYS.POLYGLOT
-            ? getCurrentPaidBillingCycleWindow(existingState, args.now_ms)
-            : null;
-    const planKey: SubscriptionPlanKey =
-        storedPlanKey === SUBSCRIPTION_PLAN_KEYS.POLYGLOT && !paidBillingCycleWindow
-            ? SUBSCRIPTION_PLAN_KEYS.FREE
-            : storedPlanKey;
     const resolvedPlanLimits = await resolvePlanLimitsForPlanKey(ctx, {
-        plan_key: planKey,
+        plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
         now_ms: args.now_ms,
     });
-
     const operationLimits = resolveOperationLimits(args.operation, resolvedPlanLimits);
-    const freePeriodAnchorAtMs =
-        planKey === SUBSCRIPTION_PLAN_KEYS.FREE
-            ? resolveFreePeriodAnchorAtMs({
-                  existingState,
-                  signup_at_ms: args.signup_at_ms,
-                  now_ms: args.now_ms,
-              })
-            : undefined;
-
-    const resolvedWindow =
-        planKey === SUBSCRIPTION_PLAN_KEYS.FREE
-            ? getRequiredAnchoredMonthlyWindow(freePeriodAnchorAtMs ?? args.now_ms, args.now_ms)
-            : paidBillingCycleWindow!;
 
     return {
-        existingState,
-        planKey,
+        existingState: args.existingState,
         resolvedPlanLimits,
         operationLimits: {
             input_limit: operationLimits.input_limit,
             period_limit: operationLimits.monthly_limit,
         },
-        resolvedWindow,
+        resolvedWindow: args.resolvedWindow,
     };
 }
 
@@ -1003,52 +930,38 @@ function buildQuotaPeriodBaseDocument(args: {
     };
 }
 
-function buildQuotaPeriodSyncSourceFromSubscriptionState(
+function buildPaidQuotaPeriodSource(
     state: Pick<
         SubscriptionStateRecord,
-        | "window_key"
-        | "window_type"
-        | "window_start_at_ms"
-        | "window_end_at_ms"
-        | "plan_key"
-        | "has_active_subscription"
         | "store_subscription_id"
         | "store_subscription_period_id"
         | "entitlement_id"
         | "product_id"
         | "store"
         | "environment"
-    >
+    >,
+    window: SubscriptionWindow
 ): QuotaPeriodSyncSource {
     return {
-        window_key: state.window_key,
-        window_type: state.window_type,
-        window_start_at_ms: state.window_start_at_ms,
-        window_end_at_ms: state.window_end_at_ms,
-        plan_key: state.plan_key,
-        has_active_subscription: state.has_active_subscription,
-        ...(state.store_subscription_id
-            ? { store_subscription_id: state.store_subscription_id }
-            : {}),
-        ...(state.store_subscription_period_id
-            ? { store_subscription_period_id: state.store_subscription_period_id }
-            : {}),
-        ...(state.entitlement_id ? { entitlement_id: state.entitlement_id } : {}),
-        ...(state.product_id ? { product_id: state.product_id } : {}),
-        ...(state.store ? { store: state.store } : {}),
-        ...(state.environment ? { environment: state.environment } : {}),
+        window_key: window.window_key,
+        window_type: window.window_type,
+        window_start_at_ms: window.window_start_at_ms,
+        window_end_at_ms: window.window_end_at_ms,
+        plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
+        has_active_subscription: true,
+        store_subscription_id: state.store_subscription_id,
+        store_subscription_period_id: state.store_subscription_period_id,
+        entitlement_id: state.entitlement_id,
+        product_id: state.product_id,
+        store: state.store,
+        environment: state.environment,
     };
 }
 
 function buildQuotaPeriodPatch(
     currentQuotaPeriod: Doc<"quota_periods">,
     quotaPeriodBaseDocument: QuotaPeriodBaseDocument,
-    args: {
-        now_ms: number;
-        status: "open" | "closed" | "frozen";
-        closed_at_ms?: number;
-        frozen_at_ms?: number;
-    }
+    nowMs: number
 ) {
     const patch: MutableQuotaPeriodFields = {};
 
@@ -1095,26 +1008,13 @@ function buildQuotaPeriodPatch(
     if (currentQuotaPeriod.environment !== quotaPeriodBaseDocument.environment) {
         patch.environment = quotaPeriodBaseDocument.environment;
     }
-    if (currentQuotaPeriod.status !== args.status) {
-        patch.status = args.status;
+    if (currentQuotaPeriod.status !== "open") {
+        patch.status = "open";
     }
-
-    if (args.status === "open") {
-        if (typeof currentQuotaPeriod.closed_at_ms === "number") {
-            patch.closed_at_ms = undefined;
-        }
-        if (typeof currentQuotaPeriod.frozen_at_ms === "number") {
-            patch.frozen_at_ms = undefined;
-        }
-    } else if (currentQuotaPeriod.closed_at_ms !== args.closed_at_ms) {
-        patch.closed_at_ms = args.closed_at_ms;
+    if (typeof currentQuotaPeriod.closed_at_ms === "number") {
+        patch.closed_at_ms = undefined;
     }
-
-    if (args.status === "frozen") {
-        if (currentQuotaPeriod.frozen_at_ms !== args.frozen_at_ms) {
-            patch.frozen_at_ms = args.frozen_at_ms;
-        }
-    } else if (typeof currentQuotaPeriod.frozen_at_ms === "number") {
+    if (typeof currentQuotaPeriod.frozen_at_ms === "number") {
         patch.frozen_at_ms = undefined;
     }
 
@@ -1129,7 +1029,7 @@ function buildQuotaPeriodPatch(
         return null;
     }
 
-    patch.updated_at_ms = args.now_ms;
+    patch.updated_at_ms = nowMs;
     return patch;
 }
 
@@ -1137,7 +1037,7 @@ async function closeNonCurrentOpenQuotaPeriodsById(
     ctx: MutationCtx,
     args: {
         user_id: string;
-        current_quota_period_id: Doc<"quota_periods">["_id"];
+        current_quota_period_id?: Doc<"quota_periods">["_id"];
         now_ms: number;
     }
 ) {
@@ -1154,53 +1054,6 @@ async function closeNonCurrentOpenQuotaPeriodsById(
             updated_at_ms: args.now_ms,
         });
     }
-}
-
-async function closeQuotaPeriodForSubscriptionState(
-    ctx: MutationCtx,
-    args: {
-        user_id: string;
-        source: QuotaPeriodSyncSource;
-        planLimits: SubscriptionPlanLimits;
-        now_ms: number;
-    }
-) {
-    const quotaPeriods = await listQuotaPeriodsByUserId(ctx, args.user_id);
-    const currentWindow = getSubscriptionWindowFromQuotaPeriodSyncSource(args.source);
-    const currentQuotaPeriod = await getMostRelevantQuotaPeriodForWindow(
-        ctx,
-        quotaPeriods,
-        currentWindow
-    );
-
-    if (!currentQuotaPeriod) {
-        return null;
-    }
-
-    const quotaPeriodBaseDocument = buildQuotaPeriodBaseDocument({
-        user_id: args.user_id,
-        source: args.source,
-    });
-    const patch = buildQuotaPeriodPatch(currentQuotaPeriod, quotaPeriodBaseDocument, {
-        status: "closed",
-        closed_at_ms: args.now_ms,
-        now_ms: args.now_ms,
-    });
-
-    if (patch) {
-        await ctx.db.patch("quota_periods", currentQuotaPeriod._id, patch);
-    }
-
-    await syncExistingQuotaPeriodCountersForPlanLimits(ctx, {
-        quota_period_id: currentQuotaPeriod._id,
-        planLimits: args.planLimits,
-        now_ms: args.now_ms,
-    });
-
-    return {
-        ...currentQuotaPeriod,
-        ...(patch ?? {}),
-    };
 }
 
 async function upsertOpenQuotaPeriodDoc(
@@ -1228,10 +1081,7 @@ async function upsertOpenQuotaPeriodDoc(
     });
 
     if (currentQuotaPeriod) {
-        const patch = buildQuotaPeriodPatch(currentQuotaPeriod, quotaPeriodBaseDocument, {
-            status: "open",
-            now_ms: args.now_ms,
-        });
+        const patch = buildQuotaPeriodPatch(currentQuotaPeriod, quotaPeriodBaseDocument, args.now_ms);
 
         if (patch) {
             await ctx.db.patch("quota_periods", currentQuotaPeriod._id, patch);
@@ -1309,34 +1159,7 @@ async function ensureCurrentQuotaPeriodDoc(
 
     return upsertOpenQuotaPeriodDoc(ctx, {
         user_id: args.user_id,
-        source: {
-            window_key: quotaContext.resolvedWindow.window_key,
-            window_type: quotaContext.resolvedWindow.window_type,
-            window_start_at_ms: quotaContext.resolvedWindow.window_start_at_ms,
-            window_end_at_ms: quotaContext.resolvedWindow.window_end_at_ms,
-            plan_key: quotaContext.planKey,
-            has_active_subscription:
-                quotaContext.planKey === SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
-            ...(quotaContext.existingState?.store_subscription_id
-                ? { store_subscription_id: quotaContext.existingState.store_subscription_id }
-                : {}),
-            ...(quotaContext.existingState?.store_subscription_period_id
-                ? {
-                      store_subscription_period_id:
-                          quotaContext.existingState.store_subscription_period_id,
-                  }
-                : {}),
-            ...(quotaContext.existingState?.entitlement_id
-                ? { entitlement_id: quotaContext.existingState.entitlement_id }
-                : {}),
-            ...(quotaContext.existingState?.product_id
-                ? { product_id: quotaContext.existingState.product_id }
-                : {}),
-            ...(quotaContext.existingState?.store ? { store: quotaContext.existingState.store } : {}),
-            ...(quotaContext.existingState?.environment
-                ? { environment: quotaContext.existingState.environment }
-                : {}),
-        },
+        source: buildPaidQuotaPeriodSource(quotaContext.existingState, quotaContext.resolvedWindow),
         planLimits: quotaContext.resolvedPlanLimits,
         now_ms: args.now_ms,
     });
@@ -1362,7 +1185,11 @@ async function applyUsageEventChargeToResolvedQuotaPeriod(
         };
     }
 
-    if (quotaPeriod.status === "frozen" || quotaPeriod.user_id === null) {
+    if (
+        quotaPeriod.plan_key !== SUBSCRIPTION_PLAN_KEYS.POLYGLOT ||
+        quotaPeriod.status === "frozen" ||
+        quotaPeriod.user_id === null
+    ) {
         return {
             status: "inactive_quota_period" as const,
         };
@@ -1428,7 +1255,8 @@ async function evaluateQuotaAvailability(
         user_id: string;
         operation: SubscriptionUsageOperation;
         input_char_count: number;
-        signup_at_ms?: number;
+        existingState: Doc<"subscription_states">;
+        resolvedWindow: SubscriptionWindow;
         now_ms: number;
     }
 ) {
@@ -1444,19 +1272,6 @@ async function evaluateQuotaAvailability(
     const quotaContext = await resolveCurrentSubscriptionQuotaContext(ctx, args);
 
     if (
-        quotaContext.planKey === SUBSCRIPTION_PLAN_KEYS.FREE &&
-        args.operation === SUBSCRIPTION_USAGE_OPERATIONS.RESPELL
-    ) {
-        return {
-            allowed: false as const,
-            reason: SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED,
-            plan_key: quotaContext.planKey,
-            input_limit: quotaContext.operationLimits.input_limit,
-            monthly_limit: quotaContext.operationLimits.period_limit,
-        };
-    }
-
-    if (
         shouldRejectQuotaInputBeforeCounterCreation({
             input_char_count: sanitizedInputCharCount,
             input_limit: quotaContext.operationLimits.input_limit,
@@ -1465,7 +1280,7 @@ async function evaluateQuotaAvailability(
         return {
             allowed: false as const,
             reason: SUBSCRIPTION_QUOTA_ERROR_CODES.INPUT_LIMIT_EXCEEDED,
-            plan_key: quotaContext.planKey,
+            plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             input_limit: quotaContext.operationLimits.input_limit,
             monthly_limit: quotaContext.operationLimits.period_limit,
         };
@@ -1505,7 +1320,7 @@ async function evaluateQuotaAvailability(
         return {
             allowed: false as const,
             reason: SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED,
-            plan_key: quotaContext.planKey,
+            plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             input_limit: reservationSnapshot.input_limit,
             monthly_limit: reservationSnapshot.period_limit,
             used_chars: usedChars,
@@ -1514,7 +1329,7 @@ async function evaluateQuotaAvailability(
 
     return {
         allowed: true as const,
-        plan_key: quotaContext.planKey,
+        plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
         input_limit: reservationSnapshot.input_limit,
         monthly_limit: reservationSnapshot.period_limit,
         used_chars: usedChars,
@@ -1530,6 +1345,17 @@ export const reserveSubscriptionQuotaUsage = async (ctx: MutationCtx, args: Webh
             return {
                 allowed: false,
                 reason: SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS,
+            };
+        }
+
+        const existingState = await getLatestSubscriptionStateByUserId(ctx, args.user_id);
+        const resolvedWindow = hasUnexpiredSubscriptionAccess(existingState, args.now_ms)
+            ? getStoredPaidBillingCycleWindow(existingState)
+            : null;
+        if (!existingState || !resolvedWindow) {
+            return {
+                allowed: false,
+                reason: SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED,
             };
         }
 
@@ -1556,7 +1382,7 @@ export const reserveSubscriptionQuotaUsage = async (ctx: MutationCtx, args: Webh
             };
         }
 
-        const availabilityResult = await evaluateQuotaAvailability(ctx, args);
+        const availabilityResult = await evaluateQuotaAvailability(ctx, { ...args, existingState, resolvedWindow });
 
         if (!availabilityResult.allowed) {
             return availabilityResult;
@@ -2242,7 +2068,7 @@ export const getSubscriptionStateByUserId = async (ctx: QueryCtx, args: WebhookA
             revenuecat_app_user_id: state.revenuecat_app_user_id,
             revenuecat_customer_id: state.revenuecat_customer_id,
             revenuecat_subscription_id: state.revenuecat_subscription_id,
-            plan_key: state.plan_key,
+            plan_key: state.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT ? state.plan_key : null,
             has_active_subscription: state.has_active_subscription,
             store_subscription_id: state.store_subscription_id,
             store_subscription_period_id: state.store_subscription_period_id,
@@ -2508,18 +2334,11 @@ export const beginSubscriptionStateReconciliation = async (ctx: MutationCtx, arg
             };
         }
 
-        const freePeriodAnchorAtMs = args.signup_at_ms ?? nowMs;
-        const resolvedWindow = getRequiredAnchoredMonthlyWindow(freePeriodAnchorAtMs, nowMs);
         const stateDoc = {
             user_id: args.user_id,
             revenuecat_app_user_id: args.revenuecat_app_user_id,
-            plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+            plan_key: null,
             has_active_subscription: false,
-            free_period_anchor_at_ms: freePeriodAnchorAtMs,
-            window_type: resolvedWindow.window_type,
-            window_key: resolvedWindow.window_key,
-            window_start_at_ms: resolvedWindow.window_start_at_ms,
-            window_end_at_ms: resolvedWindow.window_end_at_ms,
             sync_attempt_id: args.sync_attempt_id,
             sync_started_at_ms: nowMs,
             sync_expires_at_ms: leaseExpiresAtMs,
@@ -2541,7 +2360,7 @@ export const beginSubscriptionStateReconciliation = async (ctx: MutationCtx, arg
             status: "acquired" as const,
             revenuecat_app_user_id: args.revenuecat_app_user_id,
             has_active_subscription: false,
-            plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+            plan_key: null,
             last_synced_at_ms: 0,
             ...(typeof nextPendingActiveSignalAtMs === "number" &&
             typeof nextPendingActiveExpiresAtMs === "number" &&
@@ -2734,13 +2553,10 @@ export const getUserDeletionSnapshot = async (ctx: QueryCtx, args: WebhookArgs.G
 export const ensureUserDeletionPreservedQuotaPeriod = async (ctx: MutationCtx, args: WebhookArgs.EnsureUserDeletionPreservedQuotaPeriodArgs) => {
         const state = await getLatestSubscriptionStateByUserId(ctx, args.user_id);
 
-        if (!state || !state.has_active_subscription) {
+        const currentWindow = getStoredPaidBillingCycleWindow(state);
+        if (!state || !currentWindow) {
             return getUserDeletionSnapshotRecordByUserId(ctx, args.user_id);
         }
-
-        const currentWindow = getSubscriptionWindowFromQuotaPeriodSyncSource(
-            buildQuotaPeriodSyncSourceFromSubscriptionState(state)
-        );
         const quotaPeriods = await listQuotaPeriodsByUserIdAndWindowKey(
             ctx,
             args.user_id,
@@ -2763,12 +2579,12 @@ export const ensureUserDeletionPreservedQuotaPeriod = async (ctx: MutationCtx, a
         }
 
         const planLimits = await resolvePlanLimitsForPlanKey(ctx, {
-            plan_key: state.plan_key,
+            plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             now_ms: args.now_ms,
         });
         const repairedQuotaPeriod = await upsertOpenQuotaPeriodDoc(ctx, {
             user_id: args.user_id,
-            source: buildQuotaPeriodSyncSourceFromSubscriptionState(state),
+            source: buildPaidQuotaPeriodSource(state, currentWindow),
             planLimits,
             now_ms: args.now_ms,
         });
@@ -2969,7 +2785,7 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
         if (ownershipFailure) {
             return {
                 status: "unchanged" as const,
-                plan_key: existingState?.plan_key ?? SUBSCRIPTION_PLAN_KEYS.FREE,
+                plan_key: existingState?.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT ? existingState.plan_key : null,
                 has_active_subscription: existingState?.has_active_subscription ?? false,
                 last_synced_at_ms: existingState?.last_synced_at_ms ?? 0,
                 owner_mismatch:
@@ -3095,7 +2911,7 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
 
             return {
                 status: "pending_active" as const,
-                plan_key: existingState.plan_key,
+                plan_key: existingState.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT ? existingState.plan_key : null,
                 has_active_subscription: existingState.has_active_subscription,
                 last_synced_at_ms: existingState.last_synced_at_ms,
                 pending_active_expires_at_ms: nextPendingActiveExpiresAtMs,
@@ -3109,9 +2925,9 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
         }
 
         const hasActiveSubscription = args.snapshot.has_active_subscription;
-        const planKey: SubscriptionPlanKey = hasActiveSubscription
+        const planKey = hasActiveSubscription
             ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT
-            : SUBSCRIPTION_PLAN_KEYS.FREE;
+            : null;
 
         const reconciliationWindow =
             hasActiveSubscription &&
@@ -3152,22 +2968,9 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
               )
             : null;
 
-        const freePeriodAnchorAtMs = hasActiveSubscription
-            ? existingState?.free_period_anchor_at_ms
-            : resolveFreePeriodAnchorAtMs({
-                  existingState,
-                  signup_at_ms: args.signup_at_ms,
-                  now_ms: args.synced_at_ms,
-              });
-        const resolvedWindow = hasActiveSubscription
-            ? (reconciliationWindow ??
-                (() => {
-                    throw new Error("Active RevenueCat subscription is missing billing cycle bounds");
-                })())
-            : getRequiredAnchoredMonthlyWindow(freePeriodAnchorAtMs ?? args.synced_at_ms, args.synced_at_ms);
-        const hasLogicalWindowChanged = existingState
-            ? !isSameLogicalSubscriptionWindow(existingState, resolvedWindow)
-            : true;
+        if (hasActiveSubscription && !reconciliationWindow) {
+            throw new Error("Active RevenueCat subscription is missing billing cycle bounds");
+        }
         const nextStateBase = {
             user_id: args.user_id,
             revenuecat_app_user_id: args.revenuecat_app_user_id,
@@ -3183,13 +2986,7 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
             ...(nextStoreSubscriptionPeriodId
                 ? { store_subscription_period_id: nextStoreSubscriptionPeriodId }
                 : {}),
-            ...(isFiniteTimestampMs(freePeriodAnchorAtMs)
-                ? { free_period_anchor_at_ms: freePeriodAnchorAtMs }
-                : {}),
-            window_type: resolvedWindow.window_type,
-            window_key: resolvedWindow.window_key,
-            window_start_at_ms: resolvedWindow.window_start_at_ms,
-            window_end_at_ms: resolvedWindow.window_end_at_ms,
+            ...reconciliationWindow,
             last_synced_at_ms: args.synced_at_ms,
             created_at_ms: existingState?.created_at_ms ?? args.synced_at_ms,
             updated_at_ms: args.synced_at_ms,
@@ -3253,47 +3050,36 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
             ? "updated"
             : "unchanged";
 
-        const nextPlanLimits = await resolvePlanLimitsForPlanKey(ctx, {
-            plan_key: nextState.plan_key,
-            now_ms: args.synced_at_ms,
-        });
-
-        if (existingState && hasLogicalWindowChanged) {
-            const previousPlanLimits =
-                existingState.plan_key === nextState.plan_key
-                    ? nextPlanLimits
-                    : await resolvePlanLimitsForPlanKey(ctx, {
-                          plan_key: existingState.plan_key,
-                          now_ms: args.synced_at_ms,
-                      });
-
-            await closeQuotaPeriodForSubscriptionState(ctx, {
-                user_id: args.user_id,
-                source: buildQuotaPeriodSyncSourceFromSubscriptionState(existingState),
-                planLimits: previousPlanLimits,
-                now_ms: args.synced_at_ms,
-            });
-        }
-
         if (existingState) {
             await ctx.db.replace("subscription_states", existingState._id, nextState);
         } else {
             await ctx.db.insert("subscription_states", nextState);
         }
 
-        const currentQuotaPeriod = await upsertOpenQuotaPeriodDoc(ctx, {
-            user_id: args.user_id,
-            source: buildQuotaPeriodSyncSourceFromSubscriptionState(nextState),
-            planLimits: nextPlanLimits,
-            initial_counter_source_quota_period_id: restorableFrozenQuotaPeriod?._id,
-            now_ms: args.synced_at_ms,
-        });
+        if (reconciliationWindow) {
+            const nextPlanLimits = await resolvePlanLimitsForPlanKey(ctx, {
+                plan_key: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
+                now_ms: args.synced_at_ms,
+            });
+            const currentQuotaPeriod = await upsertOpenQuotaPeriodDoc(ctx, {
+                user_id: args.user_id,
+                source: buildPaidQuotaPeriodSource(nextState, reconciliationWindow),
+                planLimits: nextPlanLimits,
+                initial_counter_source_quota_period_id: restorableFrozenQuotaPeriod?._id,
+                now_ms: args.synced_at_ms,
+            });
 
-        if (restorableFrozenQuotaPeriod) {
-            await ctx.db.patch("quota_periods", restorableFrozenQuotaPeriod._id, {
-                restored_at_ms: args.synced_at_ms,
-                restored_to_quota_period_id: currentQuotaPeriod._id,
-                updated_at_ms: args.synced_at_ms,
+            if (restorableFrozenQuotaPeriod) {
+                await ctx.db.patch("quota_periods", restorableFrozenQuotaPeriod._id, {
+                    restored_at_ms: args.synced_at_ms,
+                    restored_to_quota_period_id: currentQuotaPeriod._id,
+                    updated_at_ms: args.synced_at_ms,
+                });
+            }
+        } else {
+            await closeNonCurrentOpenQuotaPeriodsById(ctx, {
+                user_id: args.user_id,
+                now_ms: args.synced_at_ms,
             });
         }
 

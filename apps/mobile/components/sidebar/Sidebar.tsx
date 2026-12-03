@@ -28,6 +28,7 @@ import { useAuthState } from '@/providers/AuthStateProvider';
 import { triggerErrorHaptic, triggerLightImpactHaptic, triggerSelectionHaptic } from '@/lib/haptics';
 import { UI_DISABLED_OPACITY } from '@/constants/ui';
 import useSubscriptionAccess from '@/hooks/useSubscriptionAccess';
+import useSubscriptionPrompt from '@/hooks/useSubscriptionPrompt';
 
 type SidebarProps = {
     translationX: SharedValue<number>;
@@ -42,8 +43,10 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
     const isAuthenticatedUser = authStatus === 'authenticated';
     const {
         hasActiveSubscription,
+        isActivating,
         isConfirmedInactive: isSubscriptionInactive,
     } = useSubscriptionAccess();
+    const showSubscriptionPrompt = useSubscriptionPrompt();
     const singleScreen = usePagerStore((state) => state.singleScreen);
     const setSingleScreen = usePagerStore((state) => state.setSingleScreen);
     const operation = useTransformationOperationStore((state) => state.operation);
@@ -165,27 +168,20 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
 
         triggerErrorHaptic();
 
-        if (hasActiveSubscription === null) {
+        if (isActivating || hasActiveSubscription === null) {
             Alert.alert(
-                "Checking subscription",
+                isActivating ? "Activating subscription" : "Checking subscription",
                 "Please wait a moment while SAPO confirms your subscription."
             );
             return;
         }
 
-        const title = isAuthenticatedUser
-            ? "Subscription required"
-            : "Sign in required";
-
-        const message = isAuthenticatedUser
-            ? "Respell is more expensive to run, so it cannot be included for free."
-            : "Respell is available to signed-in users with an active subscription.";
-
-        Alert.alert(
-            title,
-            message
-        );
-    }, [canUseRespell, hasActiveSubscription, isAuthenticatedUser, operation, setOperation]);
+        if (isAuthenticatedUser) {
+            showSubscriptionPrompt();
+        } else {
+            Alert.alert("Sign in required", "Sign in with a Polyglot subscription to respell.");
+        }
+    }, [canUseRespell, hasActiveSubscription, isActivating, isAuthenticatedUser, operation, setOperation, showSubscriptionPrompt]);
 
     const handleInputLanguagePress = useCallback(() => {
         requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.INPUT_LANGUAGE);

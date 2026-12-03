@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/solid-router";
 import { createSignal, onSettled, Show } from "solid-js";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { useAppState } from "@/providers/AppProvider";
 import { sourceLanguageOptions, targetLanguageOptions } from "@/constants/translation";
 import Sidebar from "@/components/sidebar/Sidebar";
@@ -12,7 +13,7 @@ import TranslateButton from "./TranslateButton";
 import TranslationInput from "./TranslationInput";
 
 export default function HomeScreen() {
-    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit, respellLocked } =
+    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit, onlineLocked } =
         useAppState();
     const { busy, characterCount, operationLabel } = translation;
     const [drawerOpen, setDrawerOpen] = createSignal(false);
@@ -29,11 +30,22 @@ export default function HomeScreen() {
             ? translation.state.translationPreview
             : translation.state.displayText;
     const canCopy = () => translation.state.status === "completed" && copyText().trim().length > 0;
+    const inputOverLimit = () => {
+        const limit = inputLimit();
+        return limit !== null && characterCount() > limit;
+    };
     const footerError = () =>
         translation.state.error ||
         (translation.usesLocalModel() ? localModels.state.error : auth.state.error);
     const footerMessage = () =>
-        footerError() || (respellLocked() ? "Respelling is a Polyglot feature." : "");
+        footerError() ||
+        (onlineLocked()
+            ? auth.state.isSubscriptionActivating
+                ? "Your Polyglot subscription is activating."
+                : SUBSCRIPTION_REQUIRED_MESSAGE
+            : "");
+    const showPlanLink = () =>
+        onlineLocked() || translation.state.error === SUBSCRIPTION_REQUIRED_MESSAGE;
 
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -174,12 +186,11 @@ export default function HomeScreen() {
                             <TranslationInput />
                             <div class="pane-bottom">
                                 <span
-                                    class={`character-count ${characterCount() > inputLimit() && inputLimit() > 0 ? "over-limit" : ""}`}
+                                    class={`character-count ${inputOverLimit() ? "over-limit" : ""}`}
                                 >
                                     {characterCount().toLocaleString()}
-                                    <Show when={inputLimit() > 0}>
-                                        {" "}
-                                        / {inputLimit().toLocaleString()}
+                                    <Show when={inputLimit()}>
+                                        {(limit) => <> / {limit().toLocaleString()}</>}
                                     </Show>
                                     <span class="character-unit"> characters</span>
                                 </span>
@@ -270,7 +281,7 @@ export default function HomeScreen() {
                             >
                                 {footerMessage()}
                             </p>
-                            <Show when={respellLocked()}>
+                            <Show when={showPlanLink()}>
                                 <Link to={`${basePath}/settings/`}>View your plan</Link>
                             </Show>
                             <Show when={notice()}>

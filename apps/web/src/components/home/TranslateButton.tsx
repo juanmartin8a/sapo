@@ -4,7 +4,7 @@ import { useAppState } from "@/providers/AppProvider";
 import Icon from "@/components/ui/Icon";
 
 export default function TranslateButton() {
-    const { translation, auth, pwa, basePath, inputLimit, respellLocked } = useAppState();
+    const { translation, auth, pwa, basePath, inputLimit, onlineLocked } = useAppState();
     const { busy, characterCount, operationLabel } = translation;
     const navigate = useNavigate();
     const actionLabel = () =>
@@ -38,15 +38,11 @@ export default function TranslateButton() {
             translation.setError("Your plan is still being checked. Please try again in a moment.");
             return;
         }
-        if (respellLocked()) {
+        if (onlineLocked()) return;
+        const limit = inputLimit();
+        if (limit !== null && characterCount() > limit) {
             translation.setError(
-                "Respelling is included with Polyglot. You can manage your plan in the SAPO mobile app.",
-            );
-            return;
-        }
-        if (characterCount() > inputLimit()) {
-            translation.setError(
-                `Please keep your text within ${inputLimit().toLocaleString()} characters.`,
+                `Please keep your text within ${limit.toLocaleString()} characters.`,
             );
             return;
         }

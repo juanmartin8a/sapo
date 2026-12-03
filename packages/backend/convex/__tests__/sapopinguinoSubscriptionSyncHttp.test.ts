@@ -10,7 +10,7 @@ function createSubscriptionState(): CurrentSubscriptionState {
     return {
         user_id: "user_1",
         revenuecat_app_user_id: "rc_user_1",
-        plan_key: "free",
+        plan_key: null,
         has_active_subscription: false,
         last_synced_at_ms: 1_000,
     };
@@ -37,7 +37,7 @@ function createContendedContext() {
         runMutation: jest.fn(async () => ({
             status: "in_progress",
             revenuecat_app_user_id: "rc_user_1",
-            plan_key: "free",
+            plan_key: null,
             has_active_subscription: false,
             last_synced_at_ms: 1_000,
             retry_at_ms: 93_000,

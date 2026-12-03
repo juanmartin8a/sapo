@@ -97,7 +97,6 @@ export default function RevenueCatIdentitySync() {
 
         applyConvexSubscriptionStatus(userId, {
             status: serverSubscription.status,
-            planKey: serverSubscription.plan_key,
             accessExpiresAtMs:
                 typeof serverSubscription.access_expires_at_ms === "number"
                     ? serverSubscription.access_expires_at_ms

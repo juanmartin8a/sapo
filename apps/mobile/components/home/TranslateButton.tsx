@@ -17,6 +17,7 @@ import { triggerErrorHaptic, triggerMediumImpactHaptic } from "@/lib/haptics";
 import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
 import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
+import useSubscriptionPrompt from "@/hooks/useSubscriptionPrompt";
 
 type TranslateButtonProps = {
     pagerProgress: SharedValue<number>;
@@ -34,7 +35,8 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
     const { status: authStatus } = useAuthState()
     const isAuthPending = authStatus === 'checking'
     const isAuthenticatedUser = authStatus === 'authenticated'
-    const { hasActiveSubscription } = useSubscriptionAccess()
+    const { hasActiveSubscription, isActivating } = useSubscriptionAccess()
+    const showSubscriptionPrompt = useSubscriptionPrompt();
 
     const goToPage = usePagerStore((state) => state.goToPage)
     const operation = useTransformationOperationStore((state) => state.operation)
@@ -81,20 +83,22 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
             triggerErrorHaptic();
             Alert.alert(
                 "Sign in required",
-                "Sign in to use online translations or respellings, or download a local model and enable local translation."
+                "Sign in with a Polyglot subscription to use online translation and respelling."
             );
             return;
         }
 
         const inputLimit = getInputLimit(operation, hasActiveSubscription, isLocalModelEnabled);
 
-        if (operation === 'respell' && hasActiveSubscription === false) {
-            Alert.alert("Subscription required", "Respelling requires an active subscription.");
-            return;
-        }
-
         if (inputLimit === null) {
-            Alert.alert("Checking subscription", "Please wait a moment and try again.");
+            if (isActivating || hasActiveSubscription === null) {
+                Alert.alert(
+                    isActivating ? "Activating subscription" : "Checking subscription",
+                    "Please wait a moment and try again."
+                );
+            } else {
+                showSubscriptionPrompt();
+            }
             return;
         }
 
@@ -115,7 +119,7 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
         }
 
         goToPage(1);
-    }, [goToPage, hasActiveSubscription, hasText, isAuthPending, isAuthenticatedUser, isLocalModelEnabled, lastInput, operation, repeatLastTranslation, sendMessage, stopStream, translateButtonState]);
+    }, [goToPage, hasActiveSubscription, hasText, isActivating, isAuthPending, isAuthenticatedUser, isLocalModelEnabled, lastInput, operation, repeatLastTranslation, sendMessage, showSubscriptionPrompt, stopStream, translateButtonState]);
 
 
     return (

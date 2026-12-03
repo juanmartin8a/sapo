@@ -18,8 +18,7 @@ function createAppState(pwa: boolean) {
         translate: localModels.translate,
     });
     const auth = useAuthState();
-    const plan = () =>
-        DEFAULT_SUBSCRIPTION_PLAN_LIMITS[auth.state.hasActiveSubscription ? "polyglot" : "free"];
+    const plan = DEFAULT_SUBSCRIPTION_PLAN_LIMITS.polyglot;
     return {
         translation,
         localModels,
@@ -28,11 +27,15 @@ function createAppState(pwa: boolean) {
         inputLimit: () =>
             translation.usesLocalModel()
                 ? LOCAL_INPUT_LIMIT
-                : translation.state.operation === "respell"
-                  ? plan().respell_input_char_limit
-                  : plan().translate_input_char_limit,
-        respellLocked: () =>
-            translation.state.operation === "respell" && auth.state.hasActiveSubscription === false,
+                : auth.state.hasActiveSubscription === true
+                  ? translation.state.operation === "respell"
+                      ? plan.respell_input_char_limit
+                      : plan.translate_input_char_limit
+                  : null,
+        onlineLocked: () =>
+            !translation.usesLocalModel() &&
+            auth.state.status === "authenticated" &&
+            auth.state.hasActiveSubscription === false,
         isPwa: pwa,
         basePath: pwa ? ("/pwa" as const) : ("" as const),
         pwa: createPwaStore(pwa),

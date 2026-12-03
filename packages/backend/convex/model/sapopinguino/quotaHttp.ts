@@ -3,7 +3,7 @@ import {
     POST_OPTIONS_METHODS,
     SAPOPINGUINO_STREAM_CACHE_CONTROL,
 } from "../../constants/http";
-import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "../../constants/subscriptions";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES, SUBSCRIPTION_REQUIRED_MESSAGE } from "../../constants/subscriptions";
 import { buildCorsResponseHeaders } from "../http/cors";
 
 function getQuotaErrorMessage(reason: string) {
@@ -15,7 +15,7 @@ function getQuotaErrorMessage(reason: string) {
         case SUBSCRIPTION_QUOTA_ERROR_CODES.INPUT_LIMIT_EXCEEDED:
             return "Input limit reached.";
         case SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED:
-            return "An active subscription is required for respelling.";
+            return SUBSCRIPTION_REQUIRED_MESSAGE;
         case SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS:
             return "Account deletion is in progress.";
         default:

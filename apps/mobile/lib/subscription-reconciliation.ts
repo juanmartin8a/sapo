@@ -1,9 +1,5 @@
 import { ABORT_ERROR_NAME } from "@/constants/errors";
 import { HTTP_ROUTES } from "@sapo/backend/constants/http";
-import {
-    SUBSCRIPTION_PLAN_KEYS,
-    type SubscriptionPlanKey,
-} from "@/constants/subscription";
 import { getConvexAccessToken } from "@/lib/auth-client";
 import { getRequiredConvexSiteUrl } from "@/lib/client-config";
 
@@ -22,7 +18,6 @@ type SubscriptionReconciliationResult = {
     status: SubscriptionReconciliationStatus;
     subscription: {
         has_active_subscription: boolean;
-        plan_key: SubscriptionPlanKey;
     };
 };
 
@@ -69,9 +64,7 @@ function isSubscriptionReconciliationResult(
             response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.RECONCILING) &&
         Boolean(subscription) &&
         typeof subscription === "object" &&
-        typeof (subscription as Record<string, unknown>).has_active_subscription === "boolean" &&
-        ((subscription as Record<string, unknown>).plan_key === SUBSCRIPTION_PLAN_KEYS.FREE ||
-            (subscription as Record<string, unknown>).plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT)
+        typeof (subscription as Record<string, unknown>).has_active_subscription === "boolean"
     );
 }
 
@@ -114,6 +107,7 @@ async function requestReconciliation({
                 body: JSON.stringify({
                     expected_user_id: userId,
                     observed_active: observedActive,
+                    accepts_null_plan_key: true,
                 }),
                 signal: abortController.signal,
             }

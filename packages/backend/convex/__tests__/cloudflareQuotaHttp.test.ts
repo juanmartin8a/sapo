@@ -168,6 +168,19 @@ describe.each<Operation>(["respell", "translate"])("%s Cloudflare HTTP quota int
         expect(ctx.calls).toEqual(["reserveSubscriptionQuotaUsage", "markSubscriptionQuotaUsageFailed"]);
     });
 
+    it("returns a subscription prompt before calling Cloudflare", async () => {
+        const fetchMock = provider([]);
+        const ctx = context({ blocked: "subscription_required" });
+        const response = await request(operation, ctx);
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toEqual({
+            error: "subscription_required",
+            message: "Online translation and respelling require an active Polyglot subscription.",
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(ctx.calls).toEqual(["reserveSubscriptionQuotaUsage"]);
+    });
+
     it.each(["monthly_limit_exceeded", "input_limit_exceeded", "request_rate_limited", "duplicate_req_id"])("blocks %s before calling Cloudflare", async reason => {
         const fetchMock = provider([]);
         const ctx = context({ blocked: reason });
@@ -183,6 +196,15 @@ describe("translate then respell HTTP pipeline", () => {
     function providerResponse(events: unknown[]) {
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
     }
+
+    it("blocks both stages for an account without a subscription", async () => {
+        const fetchMock = provider([]);
+        const ctx = context({ blocked: "subscription_required" });
+        const response = await request("respell", ctx, undefined, { translateThenRespell: true });
+        expect(response.status).toBe(403);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(ctx.calls).toEqual(["reserveSubscriptionQuotaUsage"]);
+    });
 
     it("translates first, reverses languages, and charges one respelling request", async () => {
         const fetchMock = jest.spyOn(globalThis, "fetch")
