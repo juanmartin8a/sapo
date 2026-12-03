@@ -5,7 +5,6 @@ import {
     cloudConfigured,
     getPreferences,
     getServerKey,
-    inputLanguages,
     outputLanguages,
     serverConnection,
     serverPermission,
@@ -17,10 +16,11 @@ import { element, options, savePreferences, send, setTheme } from "./ui";
 const online = element<HTMLButtonElement>("online");
 const local = element<HTMLButtonElement>("local");
 const providerDescription = element("provider-description");
-const source = element<HTMLSelectElement>("source");
 const target = element<HTMLSelectElement>("target");
 const respell = element<HTMLSelectElement>("respell");
-const theme = element<HTMLSelectElement>("theme");
+const respellTarget = element<HTMLSelectElement>("respell-target");
+const translateFirst = element<HTMLInputElement>("translate-first");
+const appearance = element("appearance").querySelectorAll<HTMLButtonElement>("[data-theme]");
 const localSource = element<HTMLSelectElement>("local-source");
 const serverForm = element<HTMLFormElement>("server-form");
 const presets = element<HTMLSelectElement>("preset");
@@ -87,12 +87,25 @@ function renderProvider() {
     if (modelSource === "browser") void refreshBrowserStatus();
 }
 
+function renderAppearance(theme: Preferences["theme"]) {
+    setTheme(theme);
+    for (const button of appearance) {
+        button.setAttribute("aria-pressed", String(button.dataset.theme === theme));
+    }
+}
+
+function renderRespellDefaults(translateThenRespell: boolean) {
+    translateFirst.checked = translateThenRespell;
+    element("respell-target-row").hidden = !translateThenRespell;
+    element("respell-label").textContent = translateThenRespell ? "Respell:" : "Target:";
+}
+
 function apply(patch: Parameters<typeof savePreferences>[0]) {
     message("");
     return savePreferences(patch)
         .then((next) => {
             preferences = next;
-            setTheme(next.theme);
+            renderAppearance(next.theme);
             renderProvider();
             return next;
         })
@@ -167,20 +180,20 @@ async function runServerSettings(discovery: boolean) {
 async function initialize() {
     element<HTMLAnchorElement>("website").href = website;
     preferences = await getPreferences();
-    options(source, inputLanguages);
+    renderAppearance(preferences.theme);
     options(target, outputLanguages);
     options(respell, outputLanguages);
+    options(respellTarget, outputLanguages);
     presets.replaceChildren(...SERVER_PRESETS.map((preset) => new Option(preset.name, preset.id)));
-    source.value = preferences.inputLanguage;
     target.value = preferences.targetLanguage;
     respell.value = preferences.respellLanguage;
-    theme.value = preferences.theme;
+    respellTarget.value = preferences.respellTargetLanguage;
+    renderRespellDefaults(preferences.translateThenRespell);
     localSource.value = preferences.local.source;
     presets.value = preferences.local.preset;
     endpoint.value = preferences.local.baseUrl;
     model.value = preferences.local.serverModel;
     key.value = await getServerKey(endpoint.value);
-    setTheme(preferences.theme);
     renderProvider();
 
     online.addEventListener("click", () => change({ local: { enabled: false } }));
@@ -189,10 +202,23 @@ async function initialize() {
         if (preferences.local.source === "server" && !preferences.local.serverModel)
             selectSettings(true);
     });
-    source.addEventListener("change", () => change({ inputLanguage: source.value }));
     target.addEventListener("change", () => change({ targetLanguage: target.value }));
     respell.addEventListener("change", () => change({ respellLanguage: respell.value }));
-    theme.addEventListener("change", () => change({ theme: theme.value as Preferences["theme"] }));
+    respellTarget.addEventListener("change", () =>
+        change({ respellTargetLanguage: respellTarget.value }),
+    );
+    translateFirst.addEventListener("change", () => {
+        const translateThenRespell = translateFirst.checked;
+        renderRespellDefaults(translateThenRespell);
+        void apply({ translateThenRespell }).catch(() =>
+            renderRespellDefaults(preferences.translateThenRespell),
+        );
+    });
+    for (const button of appearance) {
+        button.addEventListener("click", () =>
+            change({ theme: button.dataset.theme as Preferences["theme"] }),
+        );
+    }
     localSource.addEventListener("change", () =>
         change({ local: { source: localSource.value as Preferences["local"]["source"] } }),
     );

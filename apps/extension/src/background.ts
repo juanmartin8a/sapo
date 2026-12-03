@@ -1,18 +1,28 @@
 import { translateOnServer } from "@sapo/browser-ai/server";
+import { AUTO_DETECT_LANGUAGE_LABEL } from "@sapo/client-core/constants/languages";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { getAccount, transformOnline } from "./cloud";
-import { getPreferences, serverConnection, website } from "./settings";
+import {
+    getPreferences,
+    readLanguages,
+    readSelectionDefaults,
+    serverConnection,
+    website,
+} from "./settings";
 import {
     EMPTY_MODEL,
+    MAX_INPUT_CHARACTERS,
+    SELECTION_ACTIONS,
     errorMessage,
+    type BrowserModelState,
     type ContentMessage,
-    type Operation,
+    type SelectionContext,
     type TransformMessage,
     type TransformReply,
+    type TransformResult,
 } from "./messages";
 
-const MAX_INPUT_CHARACTERS = 10_000;
-const menuIds: Record<Operation, string> = { translate: "sapo-translate", respell: "sapo-respell" };
+const selectionMenuId = "sapo-selection";
 const offscreenPath = "offscreen.html";
 let creating: Promise<void> | undefined;
 let saving = Promise.resolve();
@@ -22,6 +32,26 @@ function existingModelRuntime() {
         contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
         documentUrls: [chrome.runtime.getURL(offscreenPath)],
     });
+}
+
+async function selectionContext(): Promise<SelectionContext> {
+    const { theme, local } = await getPreferences();
+    if (!local.enabled) return { theme, provider: "online" };
+    const model: BrowserModelState | undefined =
+        local.source === "browser" && (await existingModelRuntime()).length
+            ? await chrome.runtime.sendMessage({ type: "engine:status" }).catch(() => undefined)
+            : undefined;
+    const identity = JSON.stringify(
+        local.source === "server"
+            ? [local.source, local.baseUrl, local.serverModel]
+            : [local.source, local.acceleration, model?.status, model?.label],
+    );
+    // Share an identifier for repeat matching without exposing local server settings.
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+    const provider = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+    ).join("");
+    return { theme, provider };
 }
 
 async function openModelRuntime() {
@@ -56,35 +86,47 @@ async function useSelection(tabId: number, message: ContentMessage) {
 chrome.runtime.onInstalled.addListener(() => {
     void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
     chrome.contextMenus.removeAll(() => {
-        for (const [operation, id] of Object.entries(menuIds)) {
+        const selectionOnly: chrome.contextMenus.CreateProperties = {
+            contexts: ["selection"],
+            documentUrlPatterns: ["https://*/*", "http://*/*"],
+        };
+        chrome.contextMenus.create({ ...selectionOnly, id: selectionMenuId, title: "S A P O" });
+        for (const [action, title] of SELECTION_ACTIONS) {
             chrome.contextMenus.create({
-                id,
-                title: operation === "translate" ? "Translate with SAPO" : "Respell with SAPO",
-                contexts: ["selection"],
-                documentUrlPatterns: ["https://*/*", "http://*/*"],
+                ...selectionOnly,
+                id: `${selectionMenuId}-${action}`,
+                parentId: selectionMenuId,
+                title,
             });
         }
     });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-    const operation =
-        info.menuItemId === menuIds.translate
-            ? "translate"
-            : info.menuItemId === menuIds.respell
-              ? "respell"
-              : null;
-    if (operation && tab?.id && !info.editable && !info.frameId) {
-        void useSelection(tab.id, { type: "selection:operate", operation }).catch(() => undefined);
-    }
+    if (tab?.id === undefined || info.editable || info.frameId) return;
+    const item = SELECTION_ACTIONS.find(
+        ([action]) => info.menuItemId === `${selectionMenuId}-${action}`,
+    );
+    if (!item) return;
+    void useSelection(tab.id, { type: "selection:apply", action: item[0] }).catch(() => undefined);
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL("")))
-        return;
+    const type = message?.type;
+    const allowedSender =
+        type === "selection:defaults" || type === "selection:context"
+            ? sender.tab?.id !== undefined && sender.frameId === 0
+            : sender.url?.startsWith(chrome.runtime.getURL(""));
+    if (sender.id !== chrome.runtime.id || !allowedSender) return;
     // Ignore the service worker's messages forwarded to the private model document.
     let task: Promise<unknown>;
-    switch (message?.type) {
+    switch (type) {
+        case "selection:defaults":
+            task = getPreferences().then(readSelectionDefaults);
+            break;
+        case "selection:context":
+            task = selectionContext();
+            break;
         case "account:get":
             task = getAccount();
             break;
@@ -116,7 +158,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             task = (async () => {
                 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
                 if (tab?.id === undefined) throw new Error("Open a webpage to use SAPO.");
-                await useSelection(tab.id, { type: "selection:show" });
+                await useSelection(tab.id, { type: "selection:enable" });
             })();
             break;
         case "model:open":
@@ -143,7 +185,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 async function transform(
     message: Extract<TransformMessage, { type: "start" }>,
     controller: AbortController,
-): Promise<TransformReply> {
+    onCanStop: () => void,
+): Promise<TransformResult> {
     if (
         (message.operation !== "translate" && message.operation !== "respell") ||
         typeof message.input !== "string" ||
@@ -153,15 +196,19 @@ async function transform(
         throw new Error("Select readable text up to 10,000 characters.");
     }
     const settings = await getPreferences();
-    const targetLanguage =
-        message.operation === "respell" ? settings.respellLanguage : settings.targetLanguage;
+    const languages = readLanguages(message.languages, settings);
+    const translateThenRespell =
+        message.operation === "respell" && message.translateThenRespell === true;
     const request: TranslationRequest = {
+        ...languages,
         input: message.input,
+        inputLanguage: AUTO_DETECT_LANGUAGE_LABEL,
         operation: message.operation,
-        inputLanguage: settings.inputLanguage,
-        targetLanguage,
-        translateThenRespell: false,
-        respellLanguage: settings.respellLanguage,
+        targetLanguage:
+            message.operation === "respell" && !translateThenRespell
+                ? languages.respellLanguage
+                : languages.targetLanguage,
+        translateThenRespell,
     };
     const signal = controller.signal;
     signal.throwIfAborted();
@@ -170,9 +217,12 @@ async function transform(
         throw new Error("Respelling uses Online. Switch to Online in the SAPO popup.");
     }
     if (!settings.local.enabled) {
-        output = await transformOnline(request, controller);
+        if (translateThenRespell) onCanStop();
+        output = await transformOnline(request, controller, onCanStop);
     } else if (settings.local.source === "server") {
         const connection = await serverConnection(settings.local.baseUrl);
+        signal.throwIfAborted();
+        onCanStop();
         await translateOnServer(
             connection,
             settings.local.serverModel,
@@ -193,6 +243,7 @@ async function transform(
         signal.throwIfAborted();
         signal.addEventListener("abort", cancel, { once: true });
         try {
+            onCanStop();
             const response = await chrome.runtime.sendMessage({
                 type: "engine:translate",
                 request,
@@ -218,18 +269,24 @@ chrome.runtime.onConnect.addListener((port) => {
         return;
     const controller = new AbortController();
     let started = false;
+    let stoppable = false;
+    const post = (reply: TransformReply) => {
+        if (!controller.signal.aborted) port.postMessage(reply);
+    };
     port.onDisconnect.addListener(() => controller.abort());
     port.onMessage.addListener((message: TransformMessage) => {
         if (started || message?.type !== "start") return;
         started = true;
-        void transform(message, controller)
-            .catch((error: unknown): TransformReply => ({
+        void transform(message, controller, () => {
+            if (stoppable) return;
+            stoppable = true;
+            post({ type: "stoppable" });
+        })
+            .catch((error: unknown): TransformResult => ({
                 type: "error",
                 message: errorMessage(error, "SAPO couldn’t finish the request."),
             }))
-            .then((reply) => {
-                if (!controller.signal.aborted) port.postMessage(reply);
-            })
+            .then(post)
             .catch(() => undefined);
     });
 });

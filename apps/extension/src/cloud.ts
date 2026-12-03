@@ -31,7 +31,11 @@ export async function getAccount(): Promise<Account | null> {
     return session ? { name: session.user.name ?? "", email: session.user.email ?? "" } : null;
 }
 
-export async function transformOnline(request: TranslationRequest, controller: AbortController) {
+export async function transformOnline(
+    request: TranslationRequest,
+    controller: AbortController,
+    onToken?: () => void,
+) {
     let output = "";
     let streamError = "";
     let done = false;
@@ -46,7 +50,10 @@ export async function transformOnline(request: TranslationRequest, controller: A
         {
             isActive: () => !signal.aborted,
             onToken: (token) => {
-                output += token.type === "word" ? (token.output ?? "") : (token.value ?? "");
+                onToken?.();
+                if (token.type !== "translation_preview") {
+                    output += token.type === "word" ? (token.output ?? "") : (token.value ?? "");
+                }
                 return "continue";
             },
             onDone() {

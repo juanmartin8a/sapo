@@ -37,10 +37,22 @@ const server = Bun.serve({
                     input === "incomplete" ? reply : reply + "event: done\ndata: <end:)>\n\n",
                 );
             }
-            case "/sapopinguino":
+            case "/sapopinguino": {
+                const payload = await incoming.json();
+                if (payload.translateThenRespell) {
+                    expect(JSON.parse(payload.input).target_language).toBe("French");
+                    expect(payload.respellLanguage).toBe("English");
+                    return stream(
+                        'event: token\ndata: {"type":"translation_preview","value":"Bonjour"}\n\n' +
+                            'event: token\ndata: {"type":"respell_start"}\n\n' +
+                            'event: token\ndata: {"type":"word","output":"Bohn-zhoor"}\n\n' +
+                            "event: done\ndata: <end:)>\n\n",
+                    );
+                }
                 return stream(
                     'event: token\ndata: {"type":"word","output":"Gud mórning"}\n\nevent: done\ndata: <end:)>\n\n',
                 );
+            }
             default:
                 return new Response(null, { status: 404 });
         }
@@ -65,6 +77,20 @@ test("online respelling assembles the pronunciation output", async () => {
         new AbortController(),
     );
     expect(result).toBe("Gud mórning");
+});
+
+test("Translate first sends both languages and keeps only the pronunciation", async () => {
+    const result = await transformOnline(
+        {
+            ...request,
+            operation: "respell",
+            targetLanguage: "French",
+            respellLanguage: "English",
+            translateThenRespell: true,
+        },
+        new AbortController(),
+    );
+    expect(result).toBe("Bohn-zhoor");
 });
 
 test("a partial stream with no completion marker cannot become an edit", async () => {

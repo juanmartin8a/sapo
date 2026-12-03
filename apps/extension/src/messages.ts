@@ -1,15 +1,38 @@
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
+import type { Theme } from "./settings";
 
 export type Operation = TranslationRequest["operation"];
 
+export type LanguagePreferences = Pick<TranslationRequest, "targetLanguage" | "respellLanguage">;
+export type SelectionDefaults = LanguagePreferences & {
+    respellTargetLanguage: string;
+    translateThenRespell: boolean;
+};
+export type SelectionContext = { theme: Theme; provider: string };
+
+export const MAX_INPUT_CHARACTERS = 10_000;
+export const SELECTION_ACTIONS = [
+    ["highlight", "Highlight"],
+    ["translate", "Translate"],
+    ["respell", "Respell"],
+] as const;
+export type SelectionAction = (typeof SELECTION_ACTIONS)[number][0];
 export type ContentMessage =
-    { type: "selection:show" } | { type: "selection:operate"; operation: Operation };
+    { type: "selection:enable" } | { type: "selection:apply"; action: SelectionAction };
 
 export type TransformMessage =
-    { type: "start"; operation: Operation; input: string } | { type: "heartbeat" };
+    | {
+          type: "start";
+          operation: Operation;
+          input: string;
+          languages: LanguagePreferences;
+          translateThenRespell: boolean;
+      }
+    | { type: "heartbeat" };
 
-export type TransformReply =
+export type TransformResult =
     { type: "complete"; output: string } | { type: "error"; message: string };
+export type TransformReply = TransformResult | { type: "stoppable" };
 
 export interface Account {
     name: string;

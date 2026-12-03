@@ -5,12 +5,15 @@ mark[data-sapo-passage] {
     text-decoration: underline dotted currentColor;
     text-underline-offset: 0.18em;
     cursor: pointer;
+}
+mark[data-sapo-result] {
     white-space: pre-wrap !important;
 }
 mark[data-sapo-passage][hidden] {
     display: none !important;
 }
 mark[data-sapo-passage]:focus-visible {
-    outline: 2px solid #66834e;
-    outline-offset: 2px;
+    outline: none;
+    text-decoration-style: solid;
+    text-decoration-thickness: 2px;
 }

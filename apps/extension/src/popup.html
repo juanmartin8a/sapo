@@ -8,10 +8,13 @@
         <script defer src="popup.js"></script>
     </head>
     <body class="popup">
-        <header>
-            <a class="wordmark" id="website" target="_blank" rel="noopener">S A P O</a>
+        <header class="popup-header">
+            <a class="wordmark" id="website" target="_blank" rel="noopener" aria-label="SAPO home">
+                S A P O
+            </a>
             <button
                 id="settings-toggle"
+                class="quiet"
                 type="button"
                 aria-controls="settings"
                 aria-expanded="false"
@@ -21,43 +24,98 @@
         </header>
         <main>
             <section id="home" aria-label="Translation settings">
-                <fieldset class="fieldset provider">
-                    <legend>Provider</legend>
-                    <div class="segmented">
+                <div class="home-group">
+                    <div class="mode-switch" role="group" aria-label="Translation provider">
                         <button id="online" type="button" aria-pressed="true">Online</button>
                         <button id="local" type="button" aria-pressed="false">Local</button>
                     </div>
                     <p class="description" id="provider-description"></p>
-                </fieldset>
-                <div class="languages">
-                    <label
-                        >From
-                        <select id="source"></select
-                    ></label>
-                    <label
-                        >Translate to
-                        <select id="target"></select
-                    ></label>
                 </div>
-                <label class="row"
-                    >Respell for
-                    <select id="respell"></select
-                ></label>
-                <button type="button" id="enable" class="primary">Use on this tab</button>
-                <p class="description use-description">
-                    Select text to open SAPO. You can also right-click a selection.
-                </p>
+                <div class="language-fields">
+                    <section class="default-operation" aria-labelledby="translate-title">
+                        <h2 id="translate-title">Defaults · Translate</h2>
+                        <div class="row">
+                            <span class="field-label" id="target-label">Target:</span>
+                            <span class="language-control">
+                                <select
+                                    id="target"
+                                    aria-labelledby="translate-title target-label"
+                                ></select>
+                            </span>
+                        </div>
+                    </section>
+                    <section class="default-operation" aria-labelledby="respell-title">
+                        <h2 id="respell-title">Defaults · Respell</h2>
+                        <label class="translate-first">
+                            Translate first
+                            <input
+                                id="translate-first"
+                                type="checkbox"
+                                role="switch"
+                                aria-controls="respell-target-row"
+                            />
+                        </label>
+                        <div class="row" id="respell-target-row" hidden>
+                            <span class="field-label" id="respell-target-label">Target:</span>
+                            <span class="language-control">
+                                <select
+                                    id="respell-target"
+                                    aria-labelledby="respell-title respell-target-label"
+                                ></select>
+                            </span>
+                        </div>
+                        <div class="row">
+                            <span class="field-label" id="respell-label">Target:</span>
+                            <span class="language-control">
+                                <select
+                                    id="respell"
+                                    aria-labelledby="respell-title respell-label"
+                                ></select>
+                            </span>
+                        </div>
+                    </section>
+                </div>
+                <div class="home-group">
+                    <button type="button" id="enable" class="primary">Use on this tab</button>
+                    <p class="description">
+                        Select text to highlight, translate, or respell it. Click a highlight to
+                        change its options.
+                    </p>
+                </div>
             </section>
             <section id="settings" aria-labelledby="settings-title" hidden>
                 <h1 id="settings-title">Settings</h1>
-                <label class="row"
-                    >Appearance
-                    <select id="theme">
-                        <option value="system">System</option>
-                        <option value="light">Light</option>
-                        <option value="dark">Dark</option>
-                    </select>
-                </label>
+                <fieldset class="fieldset">
+                    <legend>Appearance</legend>
+                    <div class="appearance" id="appearance">
+                        <button type="button" data-theme="system" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M12 2v2m7 1-1.256 1.256M20 12h2M16 12a4 4 0 0 0-4-4" />
+                                <path
+                                    d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"
+                                />
+                            </svg>
+                            System
+                        </button>
+                        <button type="button" data-theme="light" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="12" cy="12" r="4" />
+                                <path
+                                    d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41m0-14.14-1.41 1.41M6.34 17.66l-1.41 1.41"
+                                />
+                            </svg>
+                            Light
+                        </button>
+                        <button type="button" data-theme="dark" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                    d="M20.985 12.486a9 9 0 1 1-9.472-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+                                />
+                            </svg>
+                            Dark
+                        </button>
+                    </div>
+                </fieldset>
                 <section class="local-settings" aria-labelledby="local-title">
                     <h2 id="local-title">Local AI</h2>
                     <label class="row"

@@ -76,6 +76,7 @@ await Promise.all([
     writeFile(new URL("wllama-worker.js", output), localWorker.worker),
     cp(new URL("public/pwa/icons/app-192.png", web), new URL("sapo-icon.png", output)),
     cp(new URL("public/fonts/tinos/Tinos-Regular.woff2", web), new URL("Tinos.woff2", output)),
+    cp(new URL("public/fonts/tinos/Tinos-Bold.woff2", web), new URL("Tinos-Bold.woff2", output)),
     cp(new URL("public/fonts/tinos/LICENSE.txt", web), new URL("Tinos-LICENSE.txt", output)),
     cp(
         Bun.resolveSync("@wllama/wllama/esm/wasm/wllama.wasm", import.meta.dir),

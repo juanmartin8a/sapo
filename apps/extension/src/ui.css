@@ -3,6 +3,12 @@
     src: url(Tinos.woff2) format("woff2");
     font-display: swap;
 }
+@font-face {
+    font-family: Tinos;
+    src: url(Tinos-Bold.woff2) format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
 :root {
     color-scheme: light dark;
     --ink: light-dark(#202320, #e8e8e8);
@@ -36,7 +42,10 @@ body {
     margin: 0;
 }
 .popup {
+    /* Chrome sizes the toolbar popup from this document's preferred width. */
     width: 360px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 12px;
 }
 header,
 footer {
@@ -61,8 +70,35 @@ footer {
     text-decoration: none;
     white-space: nowrap;
 }
+.popup-header {
+    min-height: 56px;
+    padding: 8px 24px;
+    border-bottom: 0;
+}
+.popup-header .wordmark {
+    font-size: 18px;
+    font-weight: 700;
+}
+.popup-header .wordmark:hover {
+    opacity: 0.65;
+}
 main {
     padding: 16px 17px;
+}
+.popup main {
+    padding: 16px 24px;
+}
+.popup footer {
+    padding: 8px 18px 8px 24px;
+    border-top: 0;
+}
+.popup:has(#home:not([hidden])) > footer {
+    min-height: 56px;
+    padding-inline: 24px;
+}
+#home {
+    display: grid;
+    gap: 16px;
 }
 h1,
 h2,
@@ -79,6 +115,15 @@ h1 {
 h2 {
     font-size: 13px;
     font-weight: 650;
+}
+.popup h1 {
+    font:
+        500 26px/1.15 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    letter-spacing: -0.04em;
+    margin-bottom: 14px;
 }
 button,
 input,
@@ -106,9 +151,19 @@ button:disabled {
     opacity: 0.55;
     cursor: default;
 }
-:focus-visible {
+:where(a, button, input, select):focus-visible {
     outline: 2px solid var(--focus);
-    outline-offset: 2px;
+    outline-offset: 4px;
+}
+.popup :where(a, button, input, select):focus-visible {
+    outline: none;
+}
+.popup :where(a, button):focus-visible {
+    text-decoration: underline 2px;
+    text-underline-offset: 3px;
+}
+.popup :where(input, select):focus-visible {
+    background: var(--raised);
 }
 button.primary {
     background: var(--ink);
@@ -118,45 +173,121 @@ button.primary {
 button.primary:hover:not(:disabled) {
     opacity: 0.84;
 }
+.popup button {
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    font-weight: 500;
+}
+.popup button.quiet,
+.popup #account-button {
+    background: transparent;
+    border-color: transparent;
+}
+.popup button.quiet:hover,
+.popup #account-button:hover:not(:disabled) {
+    background: var(--raised);
+}
 .fieldset {
     border: 0;
     margin: 0;
     padding: 0;
     min-width: 0;
 }
-.legend,
-legend {
+.popup legend,
+.popup h2 {
     padding: 0;
-    font-weight: 600;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
 }
-.segmented {
+.mode-switch {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 3px;
-    gap: 3px;
-    margin: 6px 0 5px;
-    border-radius: 8px;
-    background: var(--raised);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
 }
-.segmented button {
+.popup .mode-switch button {
+    border: 0;
+}
+.mode-switch button:not([aria-pressed="true"]) {
     background: transparent;
-    border-color: transparent;
-    min-height: 30px;
 }
-.segmented button[aria-pressed="true"] {
-    background: var(--surface);
-    border-color: var(--line);
+.mode-switch button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--surface);
 }
 .description {
     font-size: 12px;
     color: var(--muted);
     overflow-wrap: anywhere;
 }
-.languages {
+.popup .description {
+    font-size: 11.5px;
+}
+.home-group,
+.language-fields {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    padding-top: 14px;
+    gap: 8px;
+}
+.default-operation + .default-operation {
+    margin-top: 4px;
+}
+.translate-first {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 34px;
+    cursor: pointer;
+}
+.translate-first input {
+    appearance: none;
+    position: relative;
+    flex: 0 0 39px;
+    width: 39px;
+    height: 23px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid light-dark(#dededb, #333333);
+    border-radius: 20px;
+    background: light-dark(#dededb, #333333);
+    cursor: pointer;
+}
+.translate-first input:checked {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.translate-first input::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 3px #0002;
+}
+.translate-first input:checked::before {
+    transform: translateX(16px);
+}
+.translate-first:has(input:focus-visible) {
+    text-decoration: underline 2px;
+    text-underline-offset: 3px;
+}
+@media (forced-colors: active) {
+    .translate-first input {
+        appearance: auto;
+        flex: none;
+        width: auto;
+        height: auto;
+    }
+    .translate-first input::before {
+        content: none;
+    }
 }
 label {
     display: grid;
@@ -166,22 +297,111 @@ label {
 label > :is(input, select) {
     width: 100%;
 }
+.popup :is(label:has(> select), .language-control) {
+    position: relative;
+}
+.popup :is(label:has(> select), .language-control)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 15px;
+    width: 6px;
+    height: 6px;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-75%) rotate(45deg);
+    pointer-events: none;
+}
+.popup select {
+    appearance: none;
+    padding-inline-end: 36px;
+}
+@media (forced-colors: active) {
+    .popup select {
+        appearance: auto;
+        padding-inline-end: 9px;
+    }
+    .popup :is(label:has(> select), .language-control)::after {
+        content: none;
+    }
+}
 .row {
     display: grid;
-    grid-template-columns: 1fr minmax(138px, 50%);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: center;
     gap: 8px;
-    min-height: 45px;
-    padding: 5px 0;
+    min-height: 49px;
+    padding: 4px 0;
+}
+#settings .row {
+    border-bottom: 1px solid var(--line);
+}
+.language-fields .row {
+    display: flex;
+    gap: 6px;
+    min-height: 0;
+    padding: 0;
+}
+.language-control {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+}
+.language-control > select {
+    field-sizing: content;
+    max-width: 100%;
+    text-overflow: ellipsis;
+}
+.row > select,
+.language-control > select {
+    min-width: 0;
+    min-height: 38px;
+    border-color: transparent;
+    border-radius: 10px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.row > select:hover,
+.language-control > select:hover {
+    background: var(--raised);
+}
+.field-label {
+    color: var(--muted);
+}
+.appearance {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
     margin-top: 8px;
-    border-top: 1px solid var(--line);
+}
+.popup .appearance button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 80px;
+    padding: 12px 8px;
+    border-radius: 8px;
+    color: var(--muted);
+}
+.popup .appearance button[aria-pressed="true"] {
+    color: var(--ink);
+    background: var(--raised);
+    border-color: var(--ink);
+}
+.appearance svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
 }
 #enable {
     width: 100%;
-    margin-top: 12px;
-}
-.use-description {
-    margin-top: 6px;
+    min-height: 40px;
 }
 #account {
     min-width: 0;
@@ -190,14 +410,26 @@ label > :is(input, select) {
     flex: none;
 }
 .local-settings {
-    border-top: 1px solid var(--line);
-    padding-top: 11px;
-    margin-top: 12px;
+    margin-top: 16px;
+}
+.local-settings h2 {
+    margin-bottom: 4px;
 }
 form {
     display: grid;
     gap: 8px;
     padding-top: 5px;
+}
+.popup form {
+    padding-top: 10px;
+}
+.popup form > label {
+    grid-template-columns: 76px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+}
+.popup form .buttons {
+    justify-content: flex-end;
 }
 .buttons {
     display: flex;

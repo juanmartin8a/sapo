@@ -15,15 +15,18 @@ It appears as **SAPO (Local)**. Reload its card after rebuilding.
 ## Use SAPO on a page
 
 Open SAPO from the toolbar and choose **Use on this tab**. Select readable text
-in the main page and choose **Translate** or **Respell**. You can also start
-from Chrome's right-click menu after selecting text. The extension handles
-non-overlapping passages in the main document of an ordinary HTTP(S) page.
+and choose **Highlight**, **Translate**, or **Respell** from the selection popup.
+You can also find all three actions under **S A P O** in Chrome's right-click menu.
+The extension handles non-overlapping passages in the main document of an
+ordinary HTTP(S) page.
 
-Hover a highlight to see the available versions. You can also click or tap it,
-or focus the highlighted text and press Enter. The other operation runs on the
-original text. Each completed result is reused for that passage until the page
-is refreshed, navigated away from, or closed. Changing languages applies to new
-results. Only your preferences are stored across sessions.
+**Translate** and **Respell** run using the toolbar's **Defaults**. In the
+Respell defaults, turn on **Translate first** to choose a translation target
+and the language for the respelling. Click or tap a highlight, or focus it and
+press Enter, to change its options and use the arrow to run the operation again.
+Those changes apply to that highlight. SAPO reuses completed results when
+switching modes or options until the page is refreshed, navigated away from,
+or closed.
 
 ## Account and local models
 

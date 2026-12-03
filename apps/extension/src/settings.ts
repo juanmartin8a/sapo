@@ -4,11 +4,8 @@ import {
     parseLocalPreferences,
     type LocalModelPreferences,
 } from "@sapo/browser-ai/config";
-import {
-    AUTO_DETECT_LANGUAGE_LABEL,
-    languages,
-    languagesPlusAutoDetect,
-} from "@sapo/client-core/constants/languages";
+import { languages } from "@sapo/client-core/constants/languages";
+import type { LanguagePreferences, SelectionDefaults } from "./messages";
 
 declare const SAPO_WEBSITE_ORIGIN: string;
 declare const SAPO_CONVEX_SITE_ORIGIN: string;
@@ -16,14 +13,10 @@ declare const SAPO_CONVEX_SITE_ORIGIN: string;
 export const website = SAPO_WEBSITE_ORIGIN;
 export const convexSite = SAPO_CONVEX_SITE_ORIGIN;
 export const cloudConfigured = new URL(convexSite).hostname !== "convex.invalid";
-export const inputLanguages = Object.values(languagesPlusAutoDetect);
 export const outputLanguages = Object.values(languages);
 export type Theme = "system" | "light" | "dark";
 
-export interface Preferences {
-    inputLanguage: string;
-    targetLanguage: string;
-    respellLanguage: string;
+export interface Preferences extends SelectionDefaults {
     theme: Theme;
     local: LocalModelPreferences;
 }
@@ -32,18 +25,38 @@ function readLanguage(value: unknown, choices: readonly string[], fallback: stri
     return typeof value === "string" && choices.includes(value) ? value : fallback;
 }
 
+export function readLanguages(
+    values?: Partial<LanguagePreferences>,
+    defaults: LanguagePreferences = {
+        targetLanguage: languages[1],
+        respellLanguage: languages[1],
+    },
+): LanguagePreferences {
+    return {
+        targetLanguage: readLanguage(values?.targetLanguage, outputLanguages, defaults.targetLanguage),
+        respellLanguage: readLanguage(values?.respellLanguage, outputLanguages, defaults.respellLanguage),
+    };
+}
+
+export function readSelectionDefaults(values?: Partial<SelectionDefaults>): SelectionDefaults {
+    const languages = readLanguages(values);
+    return {
+        ...languages,
+        respellTargetLanguage: readLanguage(
+            values?.respellTargetLanguage,
+            outputLanguages,
+            languages.targetLanguage,
+        ),
+        translateThenRespell: values?.translateThenRespell === true,
+    };
+}
+
 export async function getPreferences(): Promise<Preferences> {
     const { preferences } = await chrome.storage.local.get<{ preferences?: Partial<Preferences> }>(
         "preferences",
     );
     return {
-        inputLanguage: readLanguage(
-            preferences?.inputLanguage,
-            inputLanguages,
-            AUTO_DETECT_LANGUAGE_LABEL,
-        ),
-        targetLanguage: readLanguage(preferences?.targetLanguage, outputLanguages, languages[1]),
-        respellLanguage: readLanguage(preferences?.respellLanguage, outputLanguages, languages[1]),
+        ...readSelectionDefaults(preferences),
         theme:
             preferences?.theme === "light" || preferences?.theme === "dark"
                 ? preferences.theme
