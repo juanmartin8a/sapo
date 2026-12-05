@@ -1,6 +1,6 @@
 # SAPO monorepo
 
-SAPO's mobile app, website, and Convex backend live in one Git repository.
+SAPO's mobile app, website, Chrome extension, and Convex backend live in one Git repository.
 
 ## Workspaces
 
@@ -8,6 +8,8 @@ SAPO's mobile app, website, and Convex backend live in one Git repository.
 | --- | --- | --- |
 | `@sapo/mobile` | `apps/mobile` | Expo + React Native app, native projects, and EAS configuration |
 | `@sapo/web` | `apps/web` | TanStack Start + Solid 2 website, translator at `/`, and server-side Turso reader |
+| `@sapo/extension` | `apps/extension` | Chrome selection translation and respelling |
+| `@sapo/browser-ai` | `packages/browser-ai` | Shared browser and local server model integrations |
 | `@sapo/client-core` | `packages/client-core` | Pure shared streaming transport and client constants |
 | `@sapo/backend` | `packages/backend` | Convex functions, components, generated bindings, and prompt generation |
 
@@ -48,6 +50,8 @@ Private environment files belong in their workspace, never in Git:
 
 Keep the existing Convex deployment identity when starting the backend. Moving
 source directories does not require creating a new Convex project or database.
+
+Build and load the Chrome extension with the [extension setup instructions](apps/extension/README.md).
 
 ## Verification
 

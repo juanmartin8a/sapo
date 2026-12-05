@@ -2,7 +2,7 @@
   "expo": {
     "name": "S A P O",
     "slug": "SAPO",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/sapo_logo.png",
     "scheme": "sapo",
@@ -22,7 +22,7 @@
         "com.apple.developer.kernel.extended-virtual-addressing": true,
         "com.apple.developer.kernel.increased-memory-limit": true
       },
-      "buildNumber": "8",
+      "buildNumber": "2",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }

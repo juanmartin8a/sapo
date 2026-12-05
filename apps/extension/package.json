@@ -1,0 +1,21 @@
+{
+    "name": "@sapo/extension",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "bun build.ts",
+        "typecheck": "tsc --noEmit",
+        "test": "bun test"
+    },
+    "dependencies": {
+        "@sapo/browser-ai": "workspace:*",
+        "@sapo/client-core": "workspace:*",
+        "@wllama/wllama": "3.13.0",
+        "jose": "^6.2.17"
+    },
+    "devDependencies": {
+        "@types/chrome": "^0.1.43",
+        "@types/node": "^24.19.2",
+        "typescript": "6.0.3"
+    }
+}

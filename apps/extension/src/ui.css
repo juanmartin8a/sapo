@@ -1,0 +1,227 @@
+@font-face {
+    font-family: Tinos;
+    src: url(Tinos.woff2) format("woff2");
+    font-display: swap;
+}
+:root {
+    color-scheme: light dark;
+    --ink: light-dark(#202320, #e8e8e8);
+    --muted: light-dark(#666b66, #adadad);
+    --line: light-dark(#e5e8e3, #333333);
+    --surface: light-dark(#fff, #101010);
+    --raised: light-dark(#f3f3f1, #222222);
+    --focus: light-dark(#66834e, #d4d4d4);
+    --error: light-dark(#b22c2c, #ffabab);
+    font:
+        13px/1.45 system-ui,
+        sans-serif;
+    color: var(--ink);
+    background: var(--surface);
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+}
+*,
+*::after,
+*::before {
+    box-sizing: border-box;
+}
+[hidden] {
+    display: none !important;
+}
+body {
+    margin: 0;
+}
+.popup {
+    width: 360px;
+}
+header,
+footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 17px;
+}
+header {
+    border-bottom: 1px solid var(--line);
+}
+footer {
+    border-top: 1px solid var(--line);
+}
+.wordmark {
+    font:
+        24px/1 Tinos,
+        Georgia,
+        serif;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+}
+main {
+    padding: 16px 17px;
+}
+h1,
+h2,
+p {
+    margin: 0;
+}
+h1 {
+    font:
+        25px/1.15 Tinos,
+        Georgia,
+        serif;
+    margin-bottom: 10px;
+}
+h2 {
+    font-size: 13px;
+    font-weight: 650;
+}
+button,
+input,
+select {
+    font: inherit;
+    color: inherit;
+}
+button,
+input,
+select {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    min-height: 34px;
+    padding: 6px 9px;
+}
+button {
+    cursor: pointer;
+    font-weight: 550;
+}
+button:hover:not(:disabled) {
+    background: var(--raised);
+}
+button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+button.primary {
+    background: var(--ink);
+    color: var(--surface);
+    border-color: var(--ink);
+}
+button.primary:hover:not(:disabled) {
+    opacity: 0.84;
+}
+.fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+.legend,
+legend {
+    padding: 0;
+    font-weight: 600;
+}
+.segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    gap: 3px;
+    margin: 6px 0 5px;
+    border-radius: 8px;
+    background: var(--raised);
+}
+.segmented button {
+    background: transparent;
+    border-color: transparent;
+    min-height: 30px;
+}
+.segmented button[aria-pressed="true"] {
+    background: var(--surface);
+    border-color: var(--line);
+}
+.description {
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.languages {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding-top: 14px;
+}
+label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+label > :is(input, select) {
+    width: 100%;
+}
+.row {
+    display: grid;
+    grid-template-columns: 1fr minmax(138px, 50%);
+    align-items: center;
+    gap: 8px;
+    min-height: 45px;
+    padding: 5px 0;
+    margin-top: 8px;
+    border-top: 1px solid var(--line);
+}
+#enable {
+    width: 100%;
+    margin-top: 12px;
+}
+.use-description {
+    margin-top: 6px;
+}
+#account {
+    min-width: 0;
+}
+#account-button {
+    flex: none;
+}
+.local-settings {
+    border-top: 1px solid var(--line);
+    padding-top: 11px;
+    margin-top: 12px;
+}
+form {
+    display: grid;
+    gap: 8px;
+    padding-top: 5px;
+}
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.status:not(:empty) {
+    margin-top: 9px;
+}
+.status[data-error="true"] {
+    color: var(--error);
+}
+#browser-model button {
+    margin-top: 8px;
+}
+.model-page {
+    width: min(100%, 550px);
+    margin: 28px auto;
+    padding-inline: 12px;
+}
+.model-page form {
+    margin: 14px 0;
+    gap: 12px;
+}
+.model-page input[type="file"] {
+    max-width: 100%;
+}

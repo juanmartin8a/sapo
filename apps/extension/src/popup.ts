@@ -1,0 +1,243 @@
+import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
+import { listServerModels } from "@sapo/browser-ai/server";
+import { errorMessage, type Account, type BrowserModelState } from "./messages";
+import {
+    cloudConfigured,
+    getPreferences,
+    getServerKey,
+    inputLanguages,
+    outputLanguages,
+    serverConnection,
+    serverPermission,
+    website,
+    type Preferences,
+} from "./settings";
+import { element, options, savePreferences, send, setTheme } from "./ui";
+
+const online = element<HTMLButtonElement>("online");
+const local = element<HTMLButtonElement>("local");
+const providerDescription = element("provider-description");
+const source = element<HTMLSelectElement>("source");
+const target = element<HTMLSelectElement>("target");
+const respell = element<HTMLSelectElement>("respell");
+const theme = element<HTMLSelectElement>("theme");
+const localSource = element<HTMLSelectElement>("local-source");
+const serverForm = element<HTMLFormElement>("server-form");
+const presets = element<HTMLSelectElement>("preset");
+const endpoint = element<HTMLInputElement>("endpoint");
+const key = element<HTMLInputElement>("api-key");
+const model = element<HTMLInputElement>("model");
+const models = element<HTMLDataListElement>("models");
+const discover = element<HTMLButtonElement>("discover");
+const accountButton = element<HTMLButtonElement>("account-button");
+const settingsToggle = element<HTMLButtonElement>("settings-toggle");
+const enable = element<HTMLButtonElement>("enable");
+const status = element("status");
+let preferences: Preferences;
+let account: Account | null = null;
+
+function message(text: string, isError = false) {
+    status.textContent = text;
+    status.dataset.error = String(isError);
+}
+
+function fail(error: unknown) {
+    message(errorMessage(error, "SAPO is unavailable. Try again."), true);
+}
+
+async function loadAccount() {
+    const label = element("account");
+    if (!cloudConfigured) {
+        label.textContent = "Online needs a Convex deployment.";
+        return;
+    }
+    try {
+        account = await send<Account | null>("account:get");
+        label.textContent = account?.email || account?.name || "Signed out";
+        accountButton.textContent = account ? "Manage account" : "Sign in";
+        accountButton.disabled = false;
+    } catch (error) {
+        label.textContent = errorMessage(error, "Account unavailable");
+        accountButton.disabled = false;
+    }
+}
+
+async function refreshBrowserStatus() {
+    const label = element("browser-status");
+    try {
+        const state = await send<BrowserModelState>("model:status");
+        label.textContent =
+            state.status === "ready" || state.status === "loading"
+                ? state.label
+                : (state.error ?? "No GGUF model loaded.");
+    } catch (error) {
+        label.textContent = errorMessage(error, "Browser model unavailable.");
+    }
+}
+
+function renderProvider() {
+    const { enabled, source: modelSource, serverModel } = preferences.local;
+    online.setAttribute("aria-pressed", String(!enabled));
+    local.setAttribute("aria-pressed", String(enabled));
+    providerDescription.textContent = enabled
+        ? `${modelSource === "browser" ? "Browser model" : serverModel || "Local server"} · Translation only`
+        : "Translation and pronunciation respelling use your SAPO account.";
+    serverForm.hidden = modelSource !== "server";
+    element("browser-model").hidden = modelSource !== "browser";
+    if (modelSource === "browser") void refreshBrowserStatus();
+}
+
+function apply(patch: Parameters<typeof savePreferences>[0]) {
+    message("");
+    return savePreferences(patch)
+        .then((next) => {
+            preferences = next;
+            setTheme(next.theme);
+            renderProvider();
+            return next;
+        })
+        .catch((error: unknown) => {
+            fail(error);
+            throw error;
+        });
+}
+
+function change(patch: Parameters<typeof savePreferences>[0]) {
+    void apply(patch).catch(() => undefined);
+}
+
+function selectSettings(open: boolean) {
+    settingsToggle.setAttribute("aria-expanded", String(open));
+    settingsToggle.textContent = open ? "Done" : "Settings";
+    element("settings").hidden = !open;
+    element("home").hidden = open;
+    message("");
+}
+
+async function configureServer(discovery: boolean) {
+    const url = normalizeServerUrl(endpoint.value);
+    // Chrome requires the permission prompt to originate in the click handler.
+    if (!(await chrome.permissions.request({ origins: [serverPermission(url)] }))) {
+        throw new Error("Allow access to this server to use its models.");
+    }
+    const previous = preferences.local.baseUrl;
+    const apiKey = key.value.trim();
+    await chrome.storage.session.set({ serverKey: { baseUrl: url, apiKey } });
+    if (previous !== url) models.replaceChildren();
+    const next = await apply({
+        local: { preset: presets.value, baseUrl: url, serverModel: model.value.trim() },
+    });
+    endpoint.value = next.local.baseUrl;
+    if (!discovery) {
+        message("Server settings saved.");
+        return;
+    }
+    const connection = await serverConnection(url);
+    const choices = await listServerModels(connection, new AbortController().signal);
+    models.replaceChildren(...choices.map((id) => new Option(id, id)));
+    if (!model.value.trim() && choices[0]) {
+        model.value = choices[0];
+        await apply({ local: { serverModel: choices[0] } });
+    }
+    message(
+        choices.length
+            ? `${choices.length} ${choices.length === 1 ? "model" : "models"} available.`
+            : "No models advertised. You can enter a model ID.",
+    );
+}
+
+async function runServerSettings(discovery: boolean) {
+    if (!serverForm.reportValidity()) return;
+    const controls = [
+        ...serverForm.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+            "input, select, button",
+        ),
+    ];
+    for (const control of controls) control.disabled = true;
+    try {
+        message(discovery ? "Checking server…" : "");
+        await configureServer(discovery);
+    } catch (error) {
+        fail(error);
+    } finally {
+        for (const control of controls) control.disabled = false;
+    }
+}
+
+async function initialize() {
+    element<HTMLAnchorElement>("website").href = website;
+    preferences = await getPreferences();
+    options(source, inputLanguages);
+    options(target, outputLanguages);
+    options(respell, outputLanguages);
+    presets.replaceChildren(...SERVER_PRESETS.map((preset) => new Option(preset.name, preset.id)));
+    source.value = preferences.inputLanguage;
+    target.value = preferences.targetLanguage;
+    respell.value = preferences.respellLanguage;
+    theme.value = preferences.theme;
+    localSource.value = preferences.local.source;
+    presets.value = preferences.local.preset;
+    endpoint.value = preferences.local.baseUrl;
+    model.value = preferences.local.serverModel;
+    key.value = await getServerKey(endpoint.value);
+    setTheme(preferences.theme);
+    renderProvider();
+
+    online.addEventListener("click", () => change({ local: { enabled: false } }));
+    local.addEventListener("click", () => {
+        change({ local: { enabled: true } });
+        if (preferences.local.source === "server" && !preferences.local.serverModel)
+            selectSettings(true);
+    });
+    source.addEventListener("change", () => change({ inputLanguage: source.value }));
+    target.addEventListener("change", () => change({ targetLanguage: target.value }));
+    respell.addEventListener("change", () => change({ respellLanguage: respell.value }));
+    theme.addEventListener("change", () => change({ theme: theme.value as Preferences["theme"] }));
+    localSource.addEventListener("change", () =>
+        change({ local: { source: localSource.value as Preferences["local"]["source"] } }),
+    );
+    settingsToggle.addEventListener("click", () =>
+        selectSettings(element("settings").hidden !== false),
+    );
+    presets.addEventListener("change", () => {
+        const preset = SERVER_PRESETS.find((item) => item.id === presets.value);
+        if (preset?.url && preset.url !== endpoint.value) {
+            endpoint.value = preset.url;
+            key.value = "";
+            model.value = "";
+            models.replaceChildren();
+        }
+    });
+    endpoint.addEventListener("input", () => {
+        if (endpoint.value !== preferences.local.baseUrl) {
+            key.value = "";
+            model.value = "";
+            models.replaceChildren();
+        }
+    });
+    serverForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void runServerSettings(false);
+    });
+    discover.addEventListener("click", () => {
+        void runServerSettings(true);
+    });
+    element("manage-models").addEventListener("click", () => {
+        void chrome.runtime.openOptionsPage().catch(fail);
+    });
+    accountButton.addEventListener("click", () => {
+        void send("account:open", { signedIn: Boolean(account) }).catch(fail);
+    });
+    enable.addEventListener("click", () => {
+        enable.disabled = true;
+        void send("tab:enable")
+            .then(() => window.close())
+            .catch(() => {
+                enable.disabled = false;
+                message("SAPO can run on ordinary webpages. Open a webpage and try again.", true);
+            });
+    });
+    void loadAccount();
+}
+
+void initialize().catch(fail);

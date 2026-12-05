@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Local AI · SAPO</title>
+        <link rel="stylesheet" href="ui.css" />
+        <script defer src="models.js"></script>
+    </head>
+    <body class="model-page">
+        <header><a class="wordmark" id="website" target="_blank" rel="noopener">S A P O</a></header>
+        <main>
+            <h1>Local AI</h1>
+            <p class="description">
+                Import a GGUF model for translation. Pick all shards if the model has multiple
+                files. The loaded model stays in memory for this browser session.
+            </p>
+            <form id="browser-form">
+                <label
+                    >GGUF files <input type="file" id="files" accept=".gguf" multiple required
+                /></label>
+                <label
+                    >Acceleration
+                    <select id="acceleration">
+                        <option value="auto">Automatic</option>
+                        <option value="cpu">CPU</option>
+                    </select>
+                </label>
+                <div class="buttons">
+                    <button type="submit" id="load" class="primary" disabled>Load model</button>
+                    <button type="button" id="unload" disabled>Unload model</button>
+                    <button type="button" id="use" disabled>Use for translation</button>
+                </div>
+            </form>
+            <p class="status" id="status" role="status"></p>
+        </main>
+    </body>
+</html>

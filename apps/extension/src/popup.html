@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>SAPO</title>
+        <link rel="stylesheet" href="ui.css" />
+        <script defer src="popup.js"></script>
+    </head>
+    <body class="popup">
+        <header>
+            <a class="wordmark" id="website" target="_blank" rel="noopener">S A P O</a>
+            <button
+                id="settings-toggle"
+                type="button"
+                aria-controls="settings"
+                aria-expanded="false"
+            >
+                Settings
+            </button>
+        </header>
+        <main>
+            <section id="home" aria-label="Translation settings">
+                <fieldset class="fieldset provider">
+                    <legend>Provider</legend>
+                    <div class="segmented">
+                        <button id="online" type="button" aria-pressed="true">Online</button>
+                        <button id="local" type="button" aria-pressed="false">Local</button>
+                    </div>
+                    <p class="description" id="provider-description"></p>
+                </fieldset>
+                <div class="languages">
+                    <label
+                        >From
+                        <select id="source"></select
+                    ></label>
+                    <label
+                        >Translate to
+                        <select id="target"></select
+                    ></label>
+                </div>
+                <label class="row"
+                    >Respell for
+                    <select id="respell"></select
+                ></label>
+                <button type="button" id="enable" class="primary">Use on this tab</button>
+                <p class="description use-description">
+                    Select text to open SAPO. You can also right-click a selection.
+                </p>
+            </section>
+            <section id="settings" aria-labelledby="settings-title" hidden>
+                <h1 id="settings-title">Settings</h1>
+                <label class="row"
+                    >Appearance
+                    <select id="theme">
+                        <option value="system">System</option>
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                    </select>
+                </label>
+                <section class="local-settings" aria-labelledby="local-title">
+                    <h2 id="local-title">Local AI</h2>
+                    <label class="row"
+                        >Model source
+                        <select id="local-source">
+                            <option value="server">Local server</option>
+                            <option value="browser">Browser model</option>
+                        </select>
+                    </label>
+                    <form id="server-form">
+                        <label
+                            >Server
+                            <select id="preset"></select
+                        ></label>
+                        <label
+                            >API URL
+                            <input
+                                id="endpoint"
+                                type="url"
+                                autocomplete="off"
+                                spellcheck="false"
+                                required
+                        /></label>
+                        <label
+                            >API key
+                            <input
+                                id="api-key"
+                                type="password"
+                                autocomplete="off"
+                                placeholder="Optional, this session only"
+                        /></label>
+                        <label
+                            >Model ID
+                            <input
+                                id="model"
+                                type="text"
+                                list="models"
+                                maxlength="512"
+                                autocomplete="off"
+                                placeholder="Select or enter a model ID"
+                        /></label>
+                        <datalist id="models"></datalist>
+                        <div class="buttons">
+                            <button type="button" id="discover">Refresh models</button>
+                            <button type="submit" class="primary">Save server</button>
+                        </div>
+                    </form>
+                    <div id="browser-model" hidden>
+                        <p class="description" id="browser-status">Checking browser model…</p>
+                        <button type="button" id="manage-models">Manage GGUF model</button>
+                    </div>
+                </section>
+            </section>
+            <p class="status" id="status" role="status"></p>
+        </main>
+        <footer>
+            <span id="account" class="description">Checking account…</span>
+            <button type="button" id="account-button" disabled>Sign in</button>
+        </footer>
+    </body>
+</html>
