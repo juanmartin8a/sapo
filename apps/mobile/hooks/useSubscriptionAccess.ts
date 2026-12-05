@@ -2,6 +2,7 @@ import { useAuthState } from "@/providers/AuthStateProvider";
 import useSubscriptionStatusStore from "@/stores/subscriptionStatusStore";
 import {
     getEffectiveSubscriptionStatus,
+    getOnlineAccessBlockReason,
     isSubscriptionConfirmedInactive,
 } from "@/utils/subscription";
 
@@ -26,6 +27,11 @@ export default function useSubscriptionAccess() {
 
     return {
         hasActiveSubscription,
+        onlineAccessBlockReason: getOnlineAccessBlockReason(
+            authStatus,
+            hasActiveSubscription,
+            isCurrentUserActivating
+        ),
         isActivating: isCurrentUserActivating,
         isConfirmedInactive: isSubscriptionConfirmedInactive({
             authStatus,

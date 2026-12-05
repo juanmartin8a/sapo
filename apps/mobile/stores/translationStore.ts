@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
 import { create } from "zustand";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 
 import {
     isLocalTranslationAbortError,
@@ -12,6 +13,7 @@ import {
     type TranslationStreamToken,
 } from "@/lib/translation-stream";
 import { CONVEX_SITE_URL } from "@/lib/client-config";
+import { getOnlineAction, ONLINE_ACTION_LABELS, SUBSCRIPTION_QUOTA_ERROR_CODES } from "@/constants/subscription";
 import {
     DEFAULT_SOURCE_LANGUAGE_ID,
     DEFAULT_TARGET_LANGUAGE_ID,
@@ -40,8 +42,7 @@ interface TranslationStoreState {
     mouthTriggerVersion: number;
     streamStartVersion: number;
     hasReceivedStreamToken: boolean;
-    streamError: boolean;
-    streamErrorMessage: string | null;
+    streamError: { message: string; subscriptionRequired?: true } | null;
     abortController: AbortController | null;
     activeStreamId: string | null;
     activeLocalStop: (() => Promise<void>) | null;
@@ -50,7 +51,6 @@ interface TranslationStoreState {
 
     disconnectStream: () => void;
     sendMessage: (input: string) => Promise<void>;
-    repeatLastTranslation: () => void;
     stopStream: () => void;
 }
 
@@ -132,8 +132,7 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
         mouthTriggerVersion: 0,
         streamStartVersion: 0,
         hasReceivedStreamToken: false,
-        streamError: false,
-        streamErrorMessage: null,
+        streamError: null,
         abortController: null,
         activeStreamId: null,
         activeLocalStop: null,
@@ -205,7 +204,7 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
 
                             clearActiveSendMessage();
                             setIdleTranslateButtonState();
-                            set({ streamError: false, streamErrorMessage: null });
+                            set({ streamError: null });
 
                             if (__DEV__) {
                                 console.warn("Unable to refresh local model status", error);
@@ -222,7 +221,7 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                     if (!readyLocalModelState.selectedModelId || !readyLocalModelState.isDownloaded) {
                         clearActiveSendMessage();
                         setIdleTranslateButtonState();
-                        set({ streamError: false, streamErrorMessage: null });
+                        set({ streamError: null });
                         Alert.alert(LOCAL_MODEL_SELECTION_ALERT_TITLE, LOCAL_MODEL_SELECTION_ALERT_MESSAGE);
                         return;
                     }
@@ -233,7 +232,7 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                     ) {
                         clearActiveSendMessage();
                         setIdleTranslateButtonState();
-                        set({ streamError: false, streamErrorMessage: null });
+                        set({ streamError: null });
                         Alert.alert(
                             "Load local model",
                             "Press Load model in the sidebar before starting a local translation."
@@ -253,20 +252,20 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                         translationPreview: "",
                         isCombinedResponse: false,
                         isTranslatingPreview: false,
-                        streamError: false,
-                        streamErrorMessage: null,
+                        streamError: null,
                         abortController,
                         activeStreamId: streamId,
                         activeLocalStop: stopLocalTranslation,
                         isStreaming: true,
                         hasReceivedStreamToken: false,
                     });
+                    usePagerStore.getState().goToPage(1);
 
                     const isActiveLocalRequest = () =>
                         get().abortController === abortController && get().activeStreamId === streamId;
 
-                    const markLocalTranslationError = (message = "Local translation failed.") => {
-                        set({ streamError: true, streamErrorMessage: message });
+                    const markLocalTranslationError = (message: string) => {
+                        set({ streamError: { message } });
                         setIdleTranslateButtonState();
                     };
                     let acceptLocalTokens = true;
@@ -334,12 +333,12 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                 }
             }
 
+            usePagerStore.getState().goToPage(1);
             if (!convexSiteUrl) {
                 console.error("Missing EXPO_PUBLIC_CONVEX_SITE_URL for SSE request");
                 clearActiveSendMessage();
                 set({
-                    streamError: true,
-                    streamErrorMessage: "An error occurred",
+                    streamError: { message: "An error occurred" },
                     abortController: null,
                     activeStreamId: null,
                     activeLocalStop: null,
@@ -361,8 +360,7 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                 lastInput: input,
                 displayText: "",
                 translationPreview: "",
-                streamError: false,
-                streamErrorMessage: null,
+                streamError: null,
                 abortController,
                 activeStreamId: streamId,
                 activeLocalStop: null,
@@ -375,10 +373,13 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
             const isActiveRequest = () =>
                 get().abortController === abortController && get().activeStreamId === streamId;
 
-            const markStreamError = (message = "An error occurred") => {
-                set({ streamError: true, streamErrorMessage: message });
+            const markStreamError = (message = "An error occurred", subscriptionRequired?: true) => {
+                set({ streamError: { message, subscriptionRequired } });
                 setIdleTranslateButtonState();
             };
+            const action = getOnlineAction(operation, translateThenRespell);
+            const actionLabel = ONLINE_ACTION_LABELS[action];
+            const authErrorMessage = `Couldn’t verify your sign-in for ${actionLabel}. Try again.`;
 
             try {
                 if (translateThenRespell) {
@@ -431,17 +432,35 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                 if (result.type === "auth-error") {
                     if (isActiveRequest()) {
                         console.error("[translationStore] Failed to get Convex auth token for stream request");
-                        markStreamError();
+                        markStreamError(authErrorMessage);
                     }
                     return;
                 }
 
                 if (result.type === "http-error") {
                     if (isActiveRequest()) {
-                        console.error(
-                            `[translationStore] Stream request failed status=${result.status} endpoint=${endpointPath}`
-                        );
-                        markStreamError(result.message);
+                        const { errorCode, message }: { errorCode?: string | null; message: string } = result;
+                        const subscriptionRequired = errorCode === undefined
+                            ? message === SUBSCRIPTION_REQUIRED_MESSAGE
+                            : errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED;
+                        if (subscriptionRequired) {
+                            const localOption = action === "translate"
+                                ? " You can translate locally for free with a downloaded model."
+                                : "";
+                            markStreamError(
+                                `Couldn’t start ${actionLabel} because your account doesn’t have active Polyglot access.${localOption}`,
+                                true,
+                            );
+                        } else if (result.status === 401) {
+                            markStreamError(authErrorMessage);
+                        } else if (result.status === 503) {
+                            markStreamError(`Couldn’t start ${actionLabel} right now. Try again in a moment.`);
+                        } else {
+                            console.error(
+                                `[translationStore] Stream request failed status=${result.status} endpoint=${endpointPath}`
+                            );
+                            markStreamError(message);
+                        }
                     }
                     return;
                 }
@@ -491,21 +510,13 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
             }
         },
 
-        repeatLastTranslation: () => {
-            const { lastInput } = get();
-            if (lastInput) {
-                get().sendMessage(lastInput);
-            }
-        },
-
         stopStream: () => {
             const streamSnapshot = getActiveStreamSnapshot();
 
             clearActiveSendMessage();
             setIdleTranslateButtonState();
             set({
-                streamError: false,
-                streamErrorMessage: null,
+                streamError: null,
                 activeStreamId: null,
                 activeLocalStop: null,
                 isStreaming: false,

@@ -1,23 +1,24 @@
-import { useAppTheme } from '@/providers/AppThemeProvider';
-import useTranslationInputStore from "@/stores/translationInputStore"
-import useTranslateButtonStore from "@/stores/translateButtonStore"
-import { Alert, View } from "react-native"
+import { useCallback } from "react";
+import { Alert, View } from "react-native";
+import { Pressable } from "react-native-gesture-handler";
+import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
+
 import ArrowRightIcon from "@/assets/icons/arrow-right.svg";
+import MoreHorizontalIcon from "@/assets/icons/more-horizontal.svg";
 import RepeatIcon from "@/assets/icons/repeat.svg";
 import SquareIcon from "@/assets/icons/square.svg";
-import MoreHorizontalIcon from "@/assets/icons/more-horizontal.svg";
-import usePagerStore from "@/stores/pagerStore";
-import useTranslationStore from "@/stores/translationStore";
-import { Pressable } from "react-native-gesture-handler";
-import { useCallback } from "react";
-import { useAuthState } from "@/providers/AuthStateProvider";
-import useTransformationOperationStore from "@/stores/transformationOperationStore";
-import useLocalModelStore from "@/stores/localModelStore";
-import { triggerErrorHaptic, triggerMediumImpactHaptic } from "@/lib/haptics";
-import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
-import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
+import { getOnlineAction } from "@/constants/subscription";
 import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
 import useSubscriptionPrompt from "@/hooks/useSubscriptionPrompt";
+import { triggerErrorHaptic, triggerMediumImpactHaptic } from "@/lib/haptics";
+import { useAppTheme } from "@/providers/AppThemeProvider";
+import useLocalModelStore from "@/stores/localModelStore";
+import usePagerStore from "@/stores/pagerStore";
+import useTransformationOperationStore from "@/stores/transformationOperationStore";
+import useTranslateButtonStore from "@/stores/translateButtonStore";
+import useTranslationInputStore from "@/stores/translationInputStore";
+import useTranslationStore from "@/stores/translationStore";
+import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
 
 type TranslateButtonProps = {
     pagerProgress: SharedValue<number>;
@@ -25,26 +26,25 @@ type TranslateButtonProps = {
 
 const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
     const { colors, scheme } = useAppTheme();
-    const translateButtonState = useTranslateButtonStore((state) => state.state)
-    const lastInput = useTranslationStore((state) => state.lastInput)
-    const singleScreen = usePagerStore((state) => state.singleScreen)
+    const translateButtonState = useTranslateButtonStore((state) => state.state);
+    const lastInput = useTranslationStore((state) => state.lastInput);
+    const singleScreen = usePagerStore((state) => state.singleScreen);
     const inputMatchesLastTranslation = useTranslationInputStore((state) =>
         lastInput !== null && state.text === lastInput
-    )
-    const hasText = useTranslationInputStore((state) => state.hasText)
-    const { status: authStatus } = useAuthState()
-    const isAuthPending = authStatus === 'checking'
-    const isAuthenticatedUser = authStatus === 'authenticated'
-    const { hasActiveSubscription, isActivating } = useSubscriptionAccess()
+    );
+    const hasText = useTranslationInputStore((state) => state.hasText);
+    const { hasActiveSubscription, onlineAccessBlockReason } = useSubscriptionAccess();
     const showSubscriptionPrompt = useSubscriptionPrompt();
 
-    const goToPage = usePagerStore((state) => state.goToPage)
-    const operation = useTransformationOperationStore((state) => state.operation)
-    const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled)
+    const goToPage = usePagerStore((state) => state.goToPage);
+    const operation = useTransformationOperationStore((state) => state.operation);
+    const translateThenRespell = useTransformationOperationStore((state) => state.translateThenRespell);
+    const onlineAction = getOnlineAction(operation, translateThenRespell);
+    const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled);
+    const isLocalTranslation = operation === 'translate' && isLocalModelEnabled;
 
-    const sendMessage = useTranslationStore((state) => state.sendMessage)
-    const stopStream = useTranslationStore((state) => state.stopStream)
-    const repeatLastTranslation = useTranslationStore((state) => state.repeatLastTranslation)
+    const sendMessage = useTranslationStore((state) => state.sendMessage);
+    const stopStream = useTranslationStore((state) => state.stopStream);
     const arrowAnimatedStyle = useAnimatedStyle(() => ({
         opacity: singleScreen ? (inputMatchesLastTranslation ? 0 : 1) : 1 - pagerProgress.get(),
     }));
@@ -67,42 +67,21 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
             return;
         }
 
-        const text = useTranslationInputStore.getState().text;
-        const input = translateButtonState === 'repeat' ? lastInput : text;
+        const input = translateButtonState === 'repeat'
+            ? lastInput
+            : useTranslationInputStore.getState().text;
         if (!input) {
             return;
         }
 
-        const requiresOnlineAuth = operation !== 'translate' || !isLocalModelEnabled;
-
-        if (!isAuthenticatedUser && requiresOnlineAuth) {
-            if (isAuthPending) {
-                return;
-            }
-
+        if (!isLocalTranslation && onlineAccessBlockReason) {
             triggerErrorHaptic();
-            Alert.alert(
-                "Sign in required",
-                "Sign in with a Polyglot subscription to use online translation and respelling."
-            );
+            showSubscriptionPrompt(onlineAction, onlineAccessBlockReason);
             return;
         }
 
-        const inputLimit = getInputLimit(operation, hasActiveSubscription, isLocalModelEnabled);
-
-        if (inputLimit === null) {
-            if (isActivating || hasActiveSubscription === null) {
-                Alert.alert(
-                    isActivating ? "Activating subscription" : "Checking subscription",
-                    "Please wait a moment and try again."
-                );
-            } else {
-                showSubscriptionPrompt();
-            }
-            return;
-        }
-
-        if (getCharacterCount(input) > inputLimit) {
+        const inputLimit = getInputLimit(operation, hasActiveSubscription, isLocalTranslation);
+        if (inputLimit !== null && getCharacterCount(input) > inputLimit) {
             Alert.alert(
                 "Input limit exceeded",
                 `Shorten the input to ${inputLimit} characters before continuing.`
@@ -112,20 +91,29 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
 
         triggerMediumImpactHaptic();
 
-        if (translateButtonState === 'repeat') {
-            repeatLastTranslation();
-        } else {
-            sendMessage(text)
-        }
+        void sendMessage(input);
+    }, [
+        goToPage, hasActiveSubscription, hasText, isLocalTranslation, lastInput, onlineAccessBlockReason,
+        onlineAction, operation, sendMessage, showSubscriptionPrompt, stopStream, translateButtonState,
+    ]);
 
-        goToPage(1);
-    }, [goToPage, hasActiveSubscription, hasText, isActivating, isAuthPending, isAuthenticatedUser, isLocalModelEnabled, lastInput, operation, repeatLastTranslation, sendMessage, showSubscriptionPrompt, stopStream, translateButtonState]);
-
+    const actionLabel = operation === 'translate'
+        ? "Translate"
+        : translateThenRespell ? "translate & respell" : "Respell";
+    const isRepeat = translateButtonState === 'repeat' || (singleScreen && inputMatchesLastTranslation);
+    const repeatLabel = operation === 'translate'
+        ? "Repeat translation"
+        : translateThenRespell ? "Repeat translate & respell" : "Repeat respelling";
 
     return (
         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={translateButtonState === 'stop'
+                ? "Stop request"
+                : isRepeat ? repeatLabel : actionLabel}
             onPress={next}
             disabled={
+                translateButtonState === 'loading' ||
                 (translateButtonState === 'next' && !hasText) ||
                 (translateButtonState === 'repeat' && lastInput === null)
             }
@@ -155,4 +143,4 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
     )
 }
 
-export default TranslateButton
+export default TranslateButton;

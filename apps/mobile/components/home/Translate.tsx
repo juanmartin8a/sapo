@@ -5,7 +5,7 @@ import TranslationPreview from './TranslationPreview';
 import { TRANSLATION_TEXT_TYPOGRAPHY } from '@/constants/ui';
 import SelectableText from './SelectableText';
 import { useEffect, useLayoutEffect, useRef, type Ref } from 'react';
-import { View, Text, type TextInputInstance, StyleSheet, ScrollView, type ScrollViewInstance, NativeSyntheticEvent, NativeScrollEvent, TextLayoutEvent, LayoutChangeEvent, useWindowDimensions } from 'react-native';
+import { View, Text, Image, type TextInputInstance, StyleSheet, ScrollView, type ScrollViewInstance, NativeSyntheticEvent, NativeScrollEvent, TextLayoutEvent, LayoutChangeEvent, useWindowDimensions } from 'react-native';
 import Animated, {
     cancelAnimation,
     useAnimatedStyle,
@@ -18,7 +18,6 @@ import { triggerLightImpactHaptic } from '@/lib/haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Link } from 'expo-router';
 import { APP_ROUTES } from '@/constants/routes';
-import { SUBSCRIPTION_REQUIRED_MESSAGE } from '@/constants/subscription';
 
 import { getTranslationFrogDimensions } from "@/utils/translationLayout";
 
@@ -46,7 +45,6 @@ export default function Translate({
     const mouthTriggerVersion = useTranslationStore((state) => state.mouthTriggerVersion);
     const streamStartVersion = useTranslationStore((state) => state.streamStartVersion);
     const streamError = useTranslationStore((state) => state.streamError);
-    const streamErrorMessage = useTranslationStore((state) => state.streamErrorMessage);
     const isStreaming = useTranslationStore((state) => state.isStreaming);
     const activeStreamId = useTranslationStore((state) => state.activeStreamId);
 
@@ -164,6 +162,9 @@ export default function Translate({
         }
     };
 
+    const responsePaddingBottom = frogTopOffset + 24 + insets.bottom
+        + (streamError ? 0 : sapoBocaAbiertaHeight);
+
     return (
         <ScrollView
             ref={scrollViewRef}
@@ -173,7 +174,7 @@ export default function Translate({
             onContentSizeChange={onContentSizeChange}
             scrollEventThrottle={16}
         >
-            <View style={[styles.container, { paddingBottom: sapoBocaAbiertaHeight + 10 + 24 + insets.bottom }]}>
+            <View style={[styles.container, { paddingBottom: responsePaddingBottom }]}>
                 {isCombinedResponse && translationPreview.length > 0 && (
                     <TranslationPreview
                         text={translationPreview}
@@ -186,8 +187,8 @@ export default function Translate({
                     <View style={styles.textContainer} onLayout={onTextContainerLayout}>
                         {streamError ? (
                             <>
-                                <Text style={styles.errorText}>{streamErrorMessage ?? "An error occurred"}</Text>
-                                {streamErrorMessage === SUBSCRIPTION_REQUIRED_MESSAGE && (
+                                <Text style={styles.errorText}>{streamError.message}</Text>
+                                {streamError.subscriptionRequired && (
                                     <Link href={APP_ROUTES.SUBSCRIPTION} style={styles.subscriptionLink}>
                                         View Polyglot
                                     </Link>
@@ -205,33 +206,42 @@ export default function Translate({
                             />
                         )}
                     </View>
-                    <Animated.View
-                        pointerEvents="none"
-                        style={[
-                            styles.frog,
-                            { width: sapoWidth, height: sapoBocaAbiertaHeight },
-                            frogAnimatedStyle,
-                        ]}
-                    >
-                        <Animated.Image
+                    {streamError ? (
+                        <Image
                             source={frogs.closed}
                             resizeMode="contain"
-                            style={[
-                                styles.frogImage,
-                                { width: sapoWidth, height: sapoHeight },
-                                closedMouthAnimatedStyle,
-                            ]}
+                            accessible={false}
+                            style={[styles.errorFrog, { width: sapoWidth, height: sapoHeight }]}
                         />
-                        <Animated.Image
-                            source={frogs.open}
-                            resizeMode="contain"
+                    ) : (
+                        <Animated.View
+                            pointerEvents="none"
                             style={[
-                                styles.frogImage,
+                                styles.frog,
                                 { width: sapoWidth, height: sapoBocaAbiertaHeight },
-                                openMouthAnimatedStyle,
+                                frogAnimatedStyle,
                             ]}
-                        />
-                    </Animated.View>
+                        >
+                            <Animated.Image
+                                source={frogs.closed}
+                                resizeMode="contain"
+                                style={[
+                                    styles.frogImage,
+                                    { width: sapoWidth, height: sapoHeight },
+                                    closedMouthAnimatedStyle,
+                                ]}
+                            />
+                            <Animated.Image
+                                source={frogs.open}
+                                resizeMode="contain"
+                                style={[
+                                    styles.frogImage,
+                                    { width: sapoWidth, height: sapoBocaAbiertaHeight },
+                                    openMouthAnimatedStyle,
+                                ]}
+                            />
+                        </Animated.View>
+                    )}
                 </View>
             </View>
         </ScrollView>
@@ -261,6 +271,11 @@ const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
     frog: {
         position: "absolute",
         top: frogTopOffset,
+    },
+    errorFrog: {
+        alignSelf: "flex-end",
+        marginTop: frogTopOffset,
+        transform: [{ scaleX: -1 }],
     },
     frogImage: {
         // Both poses share the same baseline despite their different heights.

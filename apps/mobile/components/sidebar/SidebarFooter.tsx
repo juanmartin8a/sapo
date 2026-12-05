@@ -28,7 +28,7 @@ const SidebarFooter = () => {
         ? SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT
         : isSubscriptionActivating
             ? 'Activating...'
-            : 'No active subscription';
+            : 'Free';
     const emailInitial = email?.[0]?.toUpperCase() ?? '?';
 
     const skeletonOpacity = useSkeletonPulse(shouldShowAuthSkeleton || isSubscriptionPending);

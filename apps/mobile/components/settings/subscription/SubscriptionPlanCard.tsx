@@ -24,9 +24,8 @@ interface SubscriptionPlanCardProps {
 
 const polyglotPlanLimits = SUBSCRIPTION_PLAN_LIMITS.polyglot;
 const PLAN_FEATURES = [
-    `${polyglotPlanLimits.respell_monthly_char_limit.toLocaleString("en-US")} respell input characters`,
-    `${polyglotPlanLimits.translate_monthly_char_limit.toLocaleString("en-US")} translate input characters`,
-    "Increased input limits per request",
+    `${polyglotPlanLimits.translate_monthly_char_limit.toLocaleString("en-US")} translation characters per month`,
+    `${polyglotPlanLimits.respell_monthly_char_limit.toLocaleString("en-US")} respelling characters per month`,
 ] as const;
 
 // Preserve the subscription card's original light appearance.
@@ -59,7 +58,7 @@ export default function SubscriptionPlanCard({
         <View style={styles.card}>
             <View style={styles.planHeader}>
                 <Text style={styles.planName}>{SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT}</Text>
-                <Text style={styles.planDescription}>For real-world multilingual needs</Text>
+                <Text style={styles.planDescription}>Online translation and pronunciation respelling</Text>
             </View>
 
             <View style={styles.priceRow}>
