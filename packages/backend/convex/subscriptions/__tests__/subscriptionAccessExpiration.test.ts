@@ -66,8 +66,8 @@ describe("subscription access expiration", () => {
     });
 });
 
-describe("inactive subscription reconciliation", () => {
-    it("closes the old billing period without opening a replacement quota period", async () => {
+describe("subscription billing window reconciliation", () => {
+    function setup() {
         const nowMs = Date.now();
         const state = {
             _id: "state_1",
@@ -108,6 +108,25 @@ describe("inactive subscription reconciliation", () => {
             },
         };
 
+        return { ctx, patch, replace, insert, nowMs };
+    }
+
+    it("preserves the last confirmed state when an active snapshot has no billing start", async () => {
+        const { ctx, patch, replace, insert, nowMs } = setup();
+        await expect(applyReconciledSubscriptionState(ctx as never, {
+            user_id: "user_1",
+            revenuecat_app_user_id: "user_1",
+            sync_attempt_id: "sync_1",
+            synced_at_ms: nowMs,
+            snapshot: { has_active_subscription: true, period_end_at_ms: nowMs + 60_000 },
+        })).rejects.toThrow("missing valid billing cycle bounds");
+        expect(patch).not.toHaveBeenCalled();
+        expect(replace).not.toHaveBeenCalled();
+        expect(insert).not.toHaveBeenCalled();
+    });
+
+    it("closes the old billing period without opening a replacement quota period", async () => {
+        const { ctx, patch, replace, insert, nowMs } = setup();
         await expect(applyReconciledSubscriptionState(ctx as never, {
             user_id: "user_1",
             revenuecat_app_user_id: "user_1",

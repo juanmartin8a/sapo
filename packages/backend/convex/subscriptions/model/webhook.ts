@@ -2929,15 +2929,9 @@ export const applyReconciledSubscriptionState = async (ctx: MutationCtx, args: W
             ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT
             : null;
 
-        const reconciliationWindow =
-            hasActiveSubscription &&
-            typeof args.snapshot.period_start_at_ms === "number" &&
-            typeof args.snapshot.period_end_at_ms === "number"
-                ? getRequiredBillingCycleWindow(
-                      args.snapshot.period_start_at_ms,
-                      args.snapshot.period_end_at_ms
-                  )
-                : null;
+        const reconciliationWindow = hasActiveSubscription
+            ? getRequiredBillingCycleWindow(args.snapshot.period_start_at_ms, args.snapshot.period_end_at_ms)
+            : null;
         const accessExpiresAtMs = resolveSubscriptionAccessExpirationAtMs({
             has_active_subscription: hasActiveSubscription,
             snapshot: args.snapshot,

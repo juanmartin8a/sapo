@@ -110,35 +110,45 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                 if (subscriptionRun !== subscriptionGeneration) return;
                 if (expiryTimer) clearTimeout(expiryTimer);
                 expiryTimer = null;
-                const active = subscription?.has_active_subscription ?? null;
+                const expiresAt = subscription?.access_expires_at_ms;
+                const active =
+                    subscription == null
+                        ? null
+                        : subscription.has_active_subscription &&
+                          typeof expiresAt === "number" &&
+                          expiresAt > Date.now();
                 setState((draft) => {
                     draft.hasActiveSubscription = active;
                     draft.isSubscriptionActivating = subscription?.status === "activating";
                     if (active !== null && draft.error === PLAN_CHECK_ERROR) draft.error = null;
                 });
-                if (
-                    subscription?.access_expires_at_ms &&
-                    subscription.access_expires_at_ms > Date.now()
-                ) {
-                    const delay = Math.max(0, subscription.access_expires_at_ms - Date.now());
-                    expiryTimer = setTimeout(
-                        () => {
-                            setState((draft) => {
-                                draft.hasActiveSubscription = null;
-                            });
-                            void refreshSession();
-                        },
-                        Math.min(delay + 100, 2_147_483_647),
-                    );
+                if (active && typeof expiresAt === "number") {
+                    const checkExpiry = () => {
+                        const remaining = expiresAt - Date.now();
+                        if (remaining > 0) {
+                            expiryTimer = setTimeout(
+                                checkExpiry,
+                                Math.min(remaining, 2_147_483_647),
+                            );
+                            return;
+                        }
+                        expiryTimer = null;
+                        setState((draft) => {
+                            draft.hasActiveSubscription = false;
+                        });
+                    };
+                    checkExpiry();
                 }
             },
             () => {
-                if (subscriptionRun === subscriptionGeneration)
-                    setState((draft) => {
-                        draft.hasActiveSubscription = null;
-                        draft.isSubscriptionActivating = false;
-                        draft.error = PLAN_CHECK_ERROR;
-                    });
+                if (subscriptionRun !== subscriptionGeneration) return;
+                if (expiryTimer) clearTimeout(expiryTimer);
+                expiryTimer = null;
+                setState((draft) => {
+                    draft.hasActiveSubscription = null;
+                    draft.isSubscriptionActivating = false;
+                    draft.error = PLAN_CHECK_ERROR;
+                });
             },
         );
     }
@@ -183,7 +193,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                         state.accountPreview?.userId === userId ? state.accountPreview : null,
                     );
                 setState((draft) => {
-                    draft.error = null;
+                    if (draft.error !== PLAN_CHECK_ERROR) draft.error = null;
                 });
                 const token = await getConvexAccessToken();
                 if (run !== generation) return;

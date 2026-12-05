@@ -6,7 +6,6 @@ import {
     FROZEN_QUOTA_PERIOD_RETENTION_MS,
     PENDING_ACTIVE_SIGNAL_TTL_MS,
     SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS,
-    SUBSCRIPTION_PLAN_KEYS,
     SUBSCRIPTION_STATE_RECONCILIATION_LEASE_MS,
     type SubscriptionPlanKey,
 } from "../../constants/subscriptions";
@@ -46,6 +45,7 @@ import {
     getRevenueCatEventsRetentionCutoffMs,
     getSubscriptionAccessExpiresAtMs,
     hasUnexpiredConfirmedSubscriptionPeriod,
+    hasActivePolyglotAccess,
     hasUnexpiredSubscriptionAccess,
     isRevenueCatApiErrorWithStatus,
     resolveRevenueCatAccessExpirationAtMs,
@@ -63,7 +63,7 @@ import {
     expirePendingActiveSignal,
     getActiveUserDeletionUsageEventCountByUserId,
     getActiveRevenueCatEventProcessingForUserDeletionByUserId,
-    getBetterAuthUserCreatedAtMs,
+    betterAuthUserExists,
     getSubscriptionStateByUserId,
     getUserDeletionOperationStateByUserId,
     getUserDeletionSnapshotByUserId,
@@ -202,11 +202,9 @@ function canServeActiveSubscriptionStateForUsage(
 ) {
     return Boolean(
         state &&
-        state.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT &&
-        state.has_active_subscription === true &&
         Number.isFinite(state.last_synced_at_ms) &&
         state.last_synced_at_ms > 0 &&
-        hasUnexpiredSubscriptionAccess(state, nowMs)
+        hasActivePolyglotAccess(state, nowMs)
     );
 }
 
@@ -1019,9 +1017,9 @@ async function reconcileSubscriptionStateFromRevenueCat(
     }
 
     try {
-        const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, args.user_id);
+        const userExists = await betterAuthUserExists(ctx, args.user_id);
 
-        if (!betterAuthUser.exists) {
+        if (!userExists) {
             return {
                 status: "user_missing",
                 revenuecat_app_user_id: revenueCatAppUserId,
@@ -2003,9 +2001,9 @@ export async function finalizeDeletedUserDataHandler(
         const preservedQuotaPeriodId = deletionContext.has_active_subscription
             ? deletionContext.preserved_quota_period_id
             : undefined;
-        const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, args.user_id);
+        const userExists = await betterAuthUserExists(ctx, args.user_id);
 
-        if (betterAuthUser.exists) {
+        if (userExists) {
             const elapsedAuthDeleteWaitMs = nowMs - acquiredOperation.operation.started_at_ms;
             const authDeleteWaitStatus = resolveUserDeletionAuthDeleteWaitStatus({
                 elapsed_ms: elapsedAuthDeleteWaitMs,
@@ -2483,9 +2481,9 @@ export const recoverAuthDeleteDeadLetterUserDeletions = async (ctx: ActionCtx) =
 
         for (const deadLetterOperation of deadLetterOperations) {
             try {
-                const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, deadLetterOperation.user_id);
+                const userExists = await betterAuthUserExists(ctx, deadLetterOperation.user_id);
 
-                if (betterAuthUser.exists) {
+                if (userExists) {
                     results.push({
                         user_id: deadLetterOperation.user_id,
                         status: "auth_still_exists",

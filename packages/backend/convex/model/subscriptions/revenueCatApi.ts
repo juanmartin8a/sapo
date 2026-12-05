@@ -14,6 +14,7 @@ import {
     parseTimestampMs,
 } from "../valueParsing";
 import {
+    SUBSCRIPTION_PLAN_KEYS,
     SUBSCRIPTION_RENEWAL_PROPAGATION_GRACE_MS,
     type SubscriptionPlanKey,
 } from "../../constants/subscriptions";
@@ -101,6 +102,13 @@ export function hasUnexpiredSubscriptionAccess(
         typeof accessExpiresAtMs === "number" &&
         nowMs < accessExpiresAtMs
     );
+}
+
+export function hasActivePolyglotAccess(
+    state: Pick<CurrentSubscriptionState, "plan_key" | "has_active_subscription" | "access_expires_at_ms" | "billing_cycle_end_at_ms"> | null | undefined,
+    nowMs: number
+) {
+    return state?.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT && hasUnexpiredSubscriptionAccess(state, nowMs);
 }
 
 export function getSubscriptionAccessExpiresAtMs(

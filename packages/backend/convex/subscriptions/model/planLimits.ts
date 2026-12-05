@@ -46,9 +46,7 @@ export async function resolvePlanLimitsForPlanKey(
     const activePlanLimitDoc = [...existingPlanLimitDocs]
         .filter((doc) => doc.is_active)
         .sort((left, right) => right.updated_at_ms - left.updated_at_ms)[0];
-    const defaultPlanLimits = getDefaultPlanLimits(args.plan_key);
-
-    const resolvedPlanLimits = defaultPlanLimits;
+    const resolvedPlanLimits = getDefaultPlanLimits(args.plan_key);
 
     if (!activePlanLimitDoc) {
         await ctx.db.insert("subscription_plan_limits", {

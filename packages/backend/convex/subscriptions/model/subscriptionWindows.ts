@@ -27,7 +27,7 @@ export function getBillingCycleWindow(
     };
 }
 
-export function getRequiredBillingCycleWindow(startMs: number, endMs: number) {
+export function getRequiredBillingCycleWindow(startMs: number | undefined, endMs: number | undefined) {
     const billingCycleWindow = getBillingCycleWindow(startMs, endMs);
 
     if (!billingCycleWindow) {

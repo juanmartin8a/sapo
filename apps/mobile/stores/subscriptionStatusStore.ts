@@ -99,29 +99,29 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             }
 
             didSet = true;
-            const hasActiveSubscription = getHasActiveSubscription(
-                subscription.status,
-                state.hasActiveSubscription
-            );
+            const nowMs = Date.now();
+            const expired = subscription.accessExpiresAtMs === null || subscription.accessExpiresAtMs <= nowMs;
+            const status = subscription.status === "active" && expired ? "inactive" : subscription.status;
+            const hasActiveSubscription = getHasActiveSubscription(status, state.hasActiveSubscription);
             const planKey = hasActiveSubscription === true ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null;
-            const accessExpiresAtMs = subscription.status === "active"
+            const accessExpiresAtMs = status === "active"
                 ? subscription.accessExpiresAtMs
-                : subscription.status === "activating"
+                : status === "activating"
                   ? state.accessExpiresAtMs
                   : null;
 
-            if (subscription.status !== "activating") {
+            if (status !== "activating") {
                 confirmedSnapshot = {
                     userId,
-                    status: subscription.status,
+                    status,
                     planKey,
                     accessExpiresAtMs,
-                    confirmedAtMs: Date.now(),
+                    confirmedAtMs: nowMs,
                 };
             }
 
             return {
-                status: subscription.status,
+                status,
                 hasActiveSubscription,
                 planKey,
                 accessExpiresAtMs,
@@ -144,7 +144,7 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
 
             didExpire = true;
             return {
-                status: "inactive",
+                status: state.status === "activating" ? "activating" : "inactive",
                 hasActiveSubscription: false,
                 planKey: null,
                 accessExpiresAtMs: null,

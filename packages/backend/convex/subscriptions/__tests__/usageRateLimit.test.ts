@@ -73,6 +73,8 @@ describe("paid access to quota reservations", () => {
         ["missing state", null],
         ["inactive account", { plan_key: null, has_active_subscription: false }],
         ["legacy free account", { plan_key: "free", has_active_subscription: false }],
+        ["legacy free plan with a stale active flag", { ...activeSubscription, plan_key: "free", access_expires_at_ms: nowMs + 1 }],
+        ["revoked subscription inside the renewal window", { ...activeSubscription, has_active_subscription: false, access_expires_at_ms: nowMs - 1 }],
         ["expired subscription", { ...activeSubscription, access_expires_at_ms: 60_000 }],
         ["missing billing window", { ...activeSubscription, access_expires_at_ms: nowMs + 1, billing_cycle_start_at_ms: undefined }],
     ] as [string, SubscriptionState | null][])("rejects both operations for %s", async (_label, subscription) => {
@@ -91,9 +93,11 @@ describe("paid access to quota reservations", () => {
     });
 
     it.each([
-        ["translate", 10_000, 500_000],
-        ["respell", 2_000, 100_000],
-    ] as const)("preserves the paid %s quota when a legacy period has the same store identity", async (operation, inputLimit, monthlyLimit) => {
+        ["translate", 10_000, 500_000, 60_000],
+        ["respell", 2_000, 100_000, 60_000],
+        ["translate", 10_000, 500_000, 100_000 + SUBSCRIPTION_RENEWAL_PROPAGATION_GRACE_MS - 1],
+        ["respell", 2_000, 100_000, 100_000 + SUBSCRIPTION_RENEWAL_PROPAGATION_GRACE_MS - 1],
+    ] as const)("preserves the paid %s quota (%i/%i) at %i when a legacy period shares its store identity", async (operation, inputLimit, monthlyLimit, requestAtMs) => {
         const storePeriodId = "store:subscription:1";
         const state = { ...activeSubscription, store_subscription_period_id: storePeriodId };
         const paidPeriod = {
@@ -161,7 +165,7 @@ describe("paid access to quota reservations", () => {
             req_id: `${operation}:paid`,
             operation,
             input_char_count: 100,
-            now_ms: 60_000,
+            now_ms: requestAtMs,
         })).resolves.toMatchObject({
             allowed: true,
             quota_period_id: paidPeriod._id,

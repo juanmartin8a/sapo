@@ -3,6 +3,8 @@ import { POST_OPTIONS_METHODS } from "../../constants/http";
 import { SUBSCRIPTION_PLAN_KEYS } from "../../constants/subscriptions";
 import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
 import { reconcileObservedSubscriptionStateHandler } from "../subscriptions/workers";
+import { getSubscriptionStateByUserId } from "../subscriptions/componentApi";
+import { hasActivePolyglotAccess } from "../subscriptions/revenueCatApi";
 import { buildCorsResponseHeaders } from "./cors";
 import {
     handleCorsOptionsRequest,
@@ -82,12 +84,21 @@ export async function handleSubscriptionReconciliationRequest(
     }
 
     let result: Awaited<ReturnType<typeof reconcileObservedSubscriptionStateHandler>>;
+    let hasActiveSubscription = false;
     try {
         result = await reconcileObservedSubscriptionStateHandler(ctx, {
             user_id: auth.userId,
             observed_active: requestBody.observed_active,
             refresh: requestBody.refresh === true,
         });
+        if (
+            result.status !== "refresh_failed" &&
+            result.status !== "rate_limited" &&
+            "has_active_subscription" in result && result.has_active_subscription
+        ) {
+            const state = await getSubscriptionStateByUserId(ctx, auth.userId);
+            hasActiveSubscription = hasActivePolyglotAccess(state, Date.now());
+        }
     } catch (error) {
         console.error("Subscription reconciliation failed", error);
         return jsonResponse(request, 503, {
@@ -127,7 +138,6 @@ export async function handleSubscriptionReconciliationRequest(
         });
     }
 
-    const hasActiveSubscription = result.has_active_subscription === true;
     const subscription = {
         has_active_subscription: hasActiveSubscription,
         // Older mobile builds require the legacy value to parse inactive purchase responses.
@@ -136,15 +146,7 @@ export async function handleSubscriptionReconciliationRequest(
             : requestBody.accepts_null_plan_key === true ? null : "free",
     };
 
-    if (result.status === "pending_active") {
-        if (result.has_active_subscription) {
-            return jsonResponse(request, 200, {
-                ok: true,
-                status: "active",
-                subscription,
-            });
-        }
-
+    if (!hasActiveSubscription && result.status === "pending_active") {
         return jsonResponse(request, 202, {
             ok: true,
             status: "activating",
@@ -153,15 +155,7 @@ export async function handleSubscriptionReconciliationRequest(
         });
     }
 
-    if (result.status === "sync_in_progress") {
-        if (result.has_active_subscription) {
-            return jsonResponse(request, 200, {
-                ok: true,
-                status: "active",
-                subscription,
-            });
-        }
-
+    if (!hasActiveSubscription && result.status === "sync_in_progress") {
         return jsonResponse(request, 202, {
             ok: true,
             status: "reconciling",
@@ -172,7 +166,7 @@ export async function handleSubscriptionReconciliationRequest(
 
     return jsonResponse(request, 200, {
         ok: true,
-        status: result.has_active_subscription ? "active" : "inactive",
+        status: hasActiveSubscription ? "active" : "inactive",
         subscription,
     });
 }

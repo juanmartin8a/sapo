@@ -159,7 +159,9 @@ function setup(
 
 async function authenticate(auth: ReturnType<typeof createAuthStore>) {
     await auth.refreshSession();
-    listeners.at(-1)!.update({ has_active_subscription: true });
+    listeners
+        .at(-1)!
+        .update({ has_active_subscription: true, access_expires_at_ms: Date.now() + 60_000 });
     flush();
     assert.equal(auth.state.status, "authenticated");
     assert.equal(auth.state.hasActiveSubscription, true);
@@ -357,7 +359,10 @@ test("network failures preserve verified identity, while a missing session signs
         assert.equal(auth.state.userId, null);
         assert.equal(auth.state.hasActiveSubscription, null);
         assert.equal(listeners[0].active, false);
-        listeners[0].update({ has_active_subscription: true });
+        listeners[0].update({
+            has_active_subscription: true,
+            access_expires_at_ms: Date.now() + 60_000,
+        });
         flush();
         assert.equal(auth.state.hasActiveSubscription, null);
     } finally {
@@ -404,7 +409,10 @@ test("switching accounts clears the previous identity before verification", asyn
         await refresh;
         flush();
         assert.equal(auth.state.userId, nextUser.id);
-        oldListener.update({ has_active_subscription: true });
+        oldListener.update({
+            has_active_subscription: true,
+            access_expires_at_ms: Date.now() + 60_000,
+        });
         flush();
         assert.equal(auth.state.hasActiveSubscription, null);
     } finally {
@@ -437,6 +445,25 @@ test("an in-flight refresh cannot restore identity after sign-out", async () => 
     }
 });
 
+test("session refresh preserves a plan-check error until the plan recovers", async () => {
+    const { auth, dispose } = setup();
+    try {
+        await authenticate(auth);
+        listeners[0].error();
+        flush();
+        const error = auth.state.error;
+        assert.ok(error);
+        await auth.refreshSession();
+        flush();
+        assert.equal(auth.state.error, error);
+        listeners.at(-1)!.update({ has_active_subscription: false });
+        flush();
+        assert.equal(auth.state.error, null);
+    } finally {
+        dispose();
+    }
+});
+
 test("a plan subscription failure can be recovered by refreshing the plan", async (context) => {
     const { auth, dispose } = setup();
     context.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
@@ -449,7 +476,10 @@ test("a plan subscription failure can be recovered by refreshing the plan", asyn
         await auth.refreshPlan();
         assert.equal(listeners.length, 2);
         assert.equal(listeners[0].active, false);
-        listeners[1].update({ has_active_subscription: true });
+        listeners[1].update({
+            has_active_subscription: true,
+            access_expires_at_ms: Date.now() + 60_000,
+        });
         flush();
         assert.equal(auth.state.hasActiveSubscription, true);
         assert.equal(auth.state.error, null);
@@ -491,7 +521,11 @@ test("refreshing an inactive plan asks Convex to reconcile without sending trans
         listeners[0].update({ has_active_subscription: false, status: "activating" });
         flush();
         assert.equal(auth.state.isSubscriptionActivating, true);
-        listeners[0].update({ has_active_subscription: true, status: "active" });
+        listeners[0].update({
+            has_active_subscription: true,
+            status: "active",
+            access_expires_at_ms: Date.now() + 60_000,
+        });
         flush();
         assert.equal(auth.state.isSubscriptionActivating, false);
         assert.equal(auth.state.hasActiveSubscription, true);
@@ -530,25 +564,29 @@ test("signing out cancels a plan refresh and discards its result", async (contex
     }
 });
 
-test("plan expiry clears access and renews the authoritative subscription", async (context) => {
+test("plan expiry rejects stale updates and a live renewal restores access", async (context) => {
     const { auth, dispose } = setup();
     context.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     try {
         await authenticate(auth);
-        listeners[0].update({
-            has_active_subscription: true,
-            access_expires_at_ms: Date.now() + 1000,
-        });
-        context.mock.timers.tick(1100);
+        const listener = listeners[0];
+        const expiresAt = Date.now() + 1000;
+        const active = { has_active_subscription: true, access_expires_at_ms: expiresAt };
+        listener.update(active);
+        context.mock.timers.tick(999);
         flush();
-        assert.equal(auth.state.hasActiveSubscription, null);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        assert.equal(listeners.length, 2);
-        assert.equal(listeners[0].active, false);
-        listeners[1].update({ has_active_subscription: false });
+        assert.equal(auth.state.hasActiveSubscription, true);
+        context.mock.timers.tick(1);
         flush();
-        assert.equal(auth.state.status, "authenticated");
         assert.equal(auth.state.hasActiveSubscription, false);
+        listener.update(active);
+        flush();
+        assert.equal(auth.state.hasActiveSubscription, false);
+        listener.update({ ...active, access_expires_at_ms: expiresAt + 10_000 });
+        flush();
+        assert.equal(auth.state.hasActiveSubscription, true);
+        assert.equal(listener.active, true);
+        assert.equal(auth.state.status, "authenticated");
     } finally {
         dispose();
     }
@@ -793,7 +831,10 @@ test("cross-tab session changes immediately revoke local access and supersede pe
         assert.equal(auth.state.userId, "second");
         assert.equal(auth.state.name, "Second");
         assert.equal(cacheReads, 1);
-        oldListener.update({ has_active_subscription: true });
+        oldListener.update({
+            has_active_subscription: true,
+            access_expires_at_ms: Date.now() + 60_000,
+        });
         flush();
         assert.equal(auth.state.hasActiveSubscription, null);
     } finally {

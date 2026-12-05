@@ -5,7 +5,7 @@ import { SUBSCRIPTION_PLAN_KEYS } from "../constants/subscriptions";
 import { getSubscriptionStateByUserId } from "./subscriptions/componentApi";
 import {
     getSubscriptionAccessExpiresAtMs,
-    hasUnexpiredSubscriptionAccess,
+    hasActivePolyglotAccess,
     type CurrentSubscriptionState,
 } from "./subscriptions/revenueCatApi";
 
@@ -23,9 +23,7 @@ export function resolveCurrentSubscriptionStatus(
         | undefined,
     nowMs: number
 ) {
-    const hasActiveSubscription =
-        state?.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT &&
-        hasUnexpiredSubscriptionAccess(state, nowMs);
+    const hasActiveSubscription = hasActivePolyglotAccess(state, nowMs);
     const isActivating =
         state?.has_active_subscription !== true &&
         !hasActiveSubscription &&

@@ -171,7 +171,7 @@ describe("observed subscription reconciliation", () => {
         const ctx = {
             runQuery: jest.fn(async () => {
                 queryCount += 1;
-                return queryCount === 1
+                return queryCount !== 2
                     ? subscriptionState({
                           plan_key: "polyglot",
                           has_active_subscription: true,
@@ -202,7 +202,11 @@ describe("observed subscription reconciliation", () => {
         expect(ctx.runMutation).not.toHaveBeenCalled();
     });
 
-    it("preserves confirmed active access while reconciliation is pending", async () => {
+    it.each([
+        ["unexpired", 2_000_001, 200, "active", true],
+        ["expired", 1_000, 202, "activating", false],
+    ] as const)("checks %s access while reconciliation is pending", async (_label, expiry, code, status, active) => {
+        jest.spyOn(Date, "now").mockReturnValue(2_000_000);
         jest.spyOn(subscriptionWorkers, "reconcileObservedSubscriptionStateHandler")
             .mockResolvedValue({
                 status: "pending_active",
@@ -215,7 +219,9 @@ describe("observed subscription reconciliation", () => {
             });
 
         const response = await handleSubscriptionReconciliationRequest(
-            {} as any,
+            { runQuery: async () => subscriptionState({
+                plan_key: "polyglot", has_active_subscription: true, access_expires_at_ms: expiry,
+            }) } as never,
             new Request("https://example.test/subscription/reconcile", {
                 method: "POST",
                 body: JSON.stringify({
@@ -226,11 +232,11 @@ describe("observed subscription reconciliation", () => {
             { userId: "user_1", user: {} } as any
         );
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(code);
         await expect(response.json()).resolves.toMatchObject({
             ok: true,
-            status: "active",
-            subscription: { has_active_subscription: true, plan_key: "polyglot" },
+            status,
+            subscription: { has_active_subscription: active, plan_key: active ? "polyglot" : "free" },
         });
     });
 

@@ -268,19 +268,16 @@ export async function releaseSubscriptionStateReconciliation(
     };
 }
 
-export async function getBetterAuthUserCreatedAtMs(
+export async function betterAuthUserExists(
     ctx: SubscriptionStateReconciliationCtx,
     userId: string
 ) {
-    const user = (await (ctx as any).runQuery(components.betterAuth.adapter.findOne, {
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
         model: "user",
         where: [{ field: "_id", value: userId }],
-    })) as { createdAt?: number } | null;
-
-    return {
-        exists: user !== null,
-        created_at_ms: typeof user?.createdAt === "number" ? user.createdAt : undefined,
-    };
+        select: ["_id"],
+    });
+    return user !== null;
 }
 
 export async function getUserDeletionSnapshotByUserId(

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 import { SUBSCRIPTION_PLAN_KEYS } from "@/constants/subscription";
 import {
@@ -33,12 +33,25 @@ const activatingSubscription = {
 describe("subscription status store", () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        jest.spyOn(Date, "now").mockReturnValue(5_000);
         useSubscriptionStatusStore.setState({
             userId: null,
             status: "inactive",
             hasActiveSubscription: false,
             planKey: null,
             accessExpiresAtMs: null,
+        });
+    });
+
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("rejects an active update arriving at its deadline", () => {
+        const store = useSubscriptionStatusStore.getState();
+        store.setCurrentUser("user-a");
+        store.applyConvexStatus("user-a", { ...activeSubscription, accessExpiresAtMs: Date.now() });
+        expect(useSubscriptionStatusStore.getState()).toMatchObject({
+            status: "inactive",
+            hasActiveSubscription: false,
         });
     });
 
@@ -97,6 +110,19 @@ describe("subscription status store", () => {
         expect(useSubscriptionStatusStore.getState()).toMatchObject({
             status: "activating",
             hasActiveSubscription: true,
+        });
+    });
+
+    it("keeps activation pending when previously confirmed access expires", () => {
+        const store = useSubscriptionStatusStore.getState();
+        store.setCurrentUser("user-a");
+        store.applyConvexStatus("user-a", activeSubscription);
+        store.applyConvexStatus("user-a", activatingSubscription);
+        store.expireForUser("user-a");
+        expect(useSubscriptionStatusStore.getState()).toMatchObject({
+            status: "activating",
+            hasActiveSubscription: false,
+            accessExpiresAtMs: null,
         });
     });
 
