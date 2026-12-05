@@ -230,6 +230,7 @@ describe("runTranslationStream", () => {
             type: "http-error",
             status: 429,
             message: "Quota limit reached.",
+            errorCode: "monthly_limit_exceeded",
         });
     });
 
@@ -241,6 +242,7 @@ describe("runTranslationStream", () => {
             type: "http-error",
             status: 429,
             message: "Too many requests. Please wait a moment and try again.",
+            errorCode: "request_rate_limited",
         });
     });
 
@@ -252,6 +254,7 @@ describe("runTranslationStream", () => {
             type: "http-error",
             status: 429,
             message: "Input limit reached.",
+            errorCode: "input_limit_exceeded",
         });
     });
 
@@ -263,7 +266,38 @@ describe("runTranslationStream", () => {
             type: "http-error",
             status: 403,
             message: "Online translation and respelling require an active Polyglot subscription.",
+            errorCode: "subscription_required",
         });
+    });
+
+    it("ignores a subscription error body that finishes after the request becomes inactive", async () => {
+        mockGetConvexAccessTokenWithUserId.mockResolvedValue({ token: "token", userId: "user_1" });
+        const callbacks = createCallbacks();
+        let active = true;
+        callbacks.isActive = () => active;
+        const response = textResponse("", 403);
+        jest.spyOn(response, "text").mockImplementation(async () => {
+            active = false;
+            return '{"error":"subscription_required"}';
+        });
+        mockExpoFetch.mockResolvedValue(response);
+
+        await expect(runTranslationStream(createArguments(), callbacks)).resolves.toEqual({ type: "inactive" });
+    });
+
+    it("keeps the response deadline while reading a failed request body", async () => {
+        jest.useFakeTimers();
+        mockGetConvexAccessTokenWithUserId.mockResolvedValue({ token: "token", userId: "user_1" });
+        const response = textResponse("", 403);
+        jest.spyOn(response, "text").mockImplementation(() => new Promise((resolve) => {
+            setTimeout(() => resolve('{"error":"subscription_required"}'), 16_000);
+        }));
+        mockExpoFetch.mockResolvedValue(response);
+        const request = runTranslationStream(createArguments(), createCallbacks());
+
+        await jest.advanceTimersByTimeAsync(16_000);
+
+        await expect(request).resolves.toEqual({ type: "timeout", reason: "response" });
     });
 
     it("reports stream error markers through the callback", async () => {
