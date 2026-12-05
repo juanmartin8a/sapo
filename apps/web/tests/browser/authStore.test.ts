@@ -437,19 +437,22 @@ test("an in-flight refresh cannot restore identity after sign-out", async () => 
     }
 });
 
-test("a plan subscription failure can be recovered by refreshing", async () => {
+test("a plan subscription failure can be recovered by refreshing the plan", async (context) => {
     const { auth, dispose } = setup();
+    context.mock.method(globalThis, "fetch", async () => Response.json({ ok: true }));
     try {
         await authenticate(auth);
         listeners[0].error();
         flush();
         assert.equal(auth.state.hasActiveSubscription, null);
-        await auth.refreshSession();
+        assert.ok(auth.state.error);
+        await auth.refreshPlan();
         assert.equal(listeners.length, 2);
         assert.equal(listeners[0].active, false);
         listeners[1].update({ has_active_subscription: true });
         flush();
         assert.equal(auth.state.hasActiveSubscription, true);
+        assert.equal(auth.state.error, null);
     } finally {
         dispose();
     }

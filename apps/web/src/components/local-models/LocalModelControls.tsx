@@ -8,13 +8,13 @@ export default function LocalModelControls(props: {
     managementLabel?: string;
     animateControls?: boolean;
 }) {
-    const { localModels, translation, basePath, pwa } = useAppState();
+    const { localModels, translation, basePath, pwa, localOnly } = useAppState();
     const { state } = localModels;
     const explanationId = createUniqueId();
     const respelling = () => translation.state.operation === "respell";
     const localEnabled = translation.usesLocalModel;
     function setEnabled(enabled: boolean) {
-        if (respelling() || enabled === state.enabled) return;
+        if (localOnly() || respelling() || enabled === state.enabled) return;
         translation.setError(null);
         localModels.configure({ enabled });
         if (enabled && state.source === "server" && !state.models.length)
@@ -22,34 +22,36 @@ export default function LocalModelControls(props: {
     }
     return (
         <div class="local-model-controls">
-            <div
-                class="mode-switch local-mode-switch"
-                role="group"
-                aria-label="Translation provider"
-            >
-                <button
-                    aria-pressed={!localEnabled() ? "true" : "false"}
-                    onClick={() => setEnabled(false)}
+            <Show when={!localOnly()}>
+                <div
+                    class="mode-switch local-mode-switch"
+                    role="group"
+                    aria-label="Translation provider"
                 >
-                    Online{" "}
-                    <span
-                        class={`connection-dot ${pwa.state.online ? "is-online" : ""}`}
-                        aria-label={pwa.state.online ? "Connected" : "Offline"}
-                    />
-                </button>
-                <button
-                    aria-pressed={localEnabled() ? "true" : "false"}
-                    disabled={respelling()}
-                    aria-describedby={respelling() ? explanationId : undefined}
-                    onClick={() => setEnabled(true)}
-                >
-                    Local
-                </button>
-            </div>
-            <Show when={respelling()}>
-                <p id={explanationId} class="local-model-notice">
-                    Local AI currently supports translation only.
-                </p>
+                    <button
+                        aria-pressed={!localEnabled() ? "true" : "false"}
+                        onClick={() => setEnabled(false)}
+                    >
+                        Online{" "}
+                        <span
+                            class={`connection-dot ${pwa.state.online ? "is-online" : ""}`}
+                            aria-label={pwa.state.online ? "Connected" : "Offline"}
+                        />
+                    </button>
+                    <button
+                        aria-pressed={localEnabled() ? "true" : "false"}
+                        disabled={respelling()}
+                        aria-describedby={respelling() ? explanationId : undefined}
+                        onClick={() => setEnabled(true)}
+                    >
+                        Local
+                    </button>
+                </div>
+                <Show when={respelling()}>
+                    <p id={explanationId} class="local-model-notice">
+                        Local AI currently supports translation only.
+                    </p>
+                </Show>
             </Show>
             <Show when={localEnabled() || props.animateControls}>
                 <div class="local-model-details" data-expanded={localEnabled() ? "true" : "false"}>

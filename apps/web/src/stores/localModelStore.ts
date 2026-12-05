@@ -241,7 +241,6 @@ export function createLocalModelStore(onChange: () => void) {
             signal: AbortSignal,
             onText: (text: string) => void,
         ) => {
-            if (!state.enabled) throw new Error("Select Local mode first.");
             if (state.source === "server")
                 return translateOnServer(connection(), state.serverModel, request, signal, onText);
             if (!state.browserModel || state.loadedModel !== state.browserModel || state.loading)

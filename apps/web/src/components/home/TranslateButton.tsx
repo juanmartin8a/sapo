@@ -1,44 +1,40 @@
-import { useNavigate } from "@tanstack/solid-router";
 import { onSettled, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
 import Icon from "@/components/ui/Icon";
 
 export default function TranslateButton() {
-    const { translation, auth, pwa, basePath, inputLimit, onlineLocked } = useAppState();
+    const { translation, auth, pwa, inputLimit, localOnly } = useAppState();
     const { busy, characterCount, operationLabel } = translation;
-    const navigate = useNavigate();
     const actionLabel = () =>
-        busy() ? "Stop" : translation.isRepeat() ? "Repeat" : operationLabel();
+        busy() ? "Stop request" : translation.isRepeat() ? "Repeat last request" : operationLabel();
 
     function submit() {
         if (busy()) {
             translation.stopStream();
             return;
         }
+        if (!translation.state.input.trim()) return;
         translation.setError(null);
-        if (translation.usesLocalModel()) {
-            void translation.sendMessage();
-            return;
+        const local = translation.usesLocalModel();
+        if (!local) {
+            if (localOnly()) return;
+            if (!pwa.state.online) {
+                translation.setError("You’re offline. Connect to the internet to continue.");
+                return;
+            }
+            if (auth.state.status === "checking") {
+                translation.setError(
+                    "Your account is still being checked. Please try again in a moment.",
+                );
+                return;
+            }
+            if (auth.state.hasActiveSubscription === null) {
+                translation.setError(
+                    "Your plan is still being checked. Please try again in a moment.",
+                );
+                return;
+            }
         }
-        if (!pwa.state.online) {
-            translation.setError("You’re offline. Connect to the internet to continue.");
-            return;
-        }
-        if (auth.state.status === "checking") {
-            translation.setError(
-                "Your account is still being checked. Please try again in a moment.",
-            );
-            return;
-        }
-        if (auth.state.status !== "authenticated") {
-            void navigate({ to: `${basePath}/auth/` });
-            return;
-        }
-        if (auth.state.hasActiveSubscription === null) {
-            translation.setError("Your plan is still being checked. Please try again in a moment.");
-            return;
-        }
-        if (onlineLocked()) return;
         const limit = inputLimit();
         if (limit !== null && characterCount() > limit) {
             translation.setError(
@@ -46,7 +42,7 @@ export default function TranslateButton() {
             );
             return;
         }
-        void translation.sendMessage(auth.state.userId!);
+        void translation.sendMessage(local ? undefined : (auth.state.userId ?? undefined));
     }
 
     onSettled(() => {
@@ -72,19 +68,10 @@ export default function TranslateButton() {
                 !busy() &&
                 (!translation.state.input.trim() ||
                     (!translation.usesLocalModel() &&
-                        (auth.state.status === "checking" || !pwa.state.online)))
+                        (localOnly() || auth.state.status === "checking" || !pwa.state.online)))
             }
-            aria-label={
-                busy()
-                    ? "Stop translation"
-                    : translation.isRepeat()
-                      ? "Repeat translation"
-                      : translation.state.operation === "translate"
-                        ? "Translate"
-                        : "Respell"
-            }
+            aria-label={actionLabel()}
         >
-            <span class="sr-only">{actionLabel()}</span>
             <Show
                 when={busy()}
                 fallback={

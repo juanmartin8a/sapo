@@ -41,9 +41,9 @@ after(() => server.close());
 const { createTranslationStore } = (await server.ssrLoadModule(
     "/src/stores/translationStore.ts",
 )) as typeof import("../../src/stores/translationStore.ts");
-const { watchRespellAccess } = (await server.ssrLoadModule(
-    "/src/providers/respell-access.ts",
-)) as typeof import("../../src/providers/respell-access.ts");
+const { requiresLocalTranslation, watchRespellAccess } = (await server.ssrLoadModule(
+    "/src/providers/translation-access.ts",
+)) as typeof import("../../src/providers/translation-access.ts");
 
 function accessStore(status: "checking" | "authenticated" | "signed_out") {
     const store = createRoot((dispose) => {
@@ -53,7 +53,7 @@ function accessStore(status: "checking" | "authenticated" | "signed_out") {
             hasActiveSubscription: null as boolean | null,
         });
         const translation = createTranslationStore();
-        watchRespellAccess(auth, translation);
+        watchRespellAccess(() => requiresLocalTranslation(auth), translation);
         return { auth, setAuth, translation };
     });
     flush();
@@ -106,6 +106,23 @@ test("confirmed loss of subscription access falls back to Translate", () => {
     });
     flush();
     assert.equal(translation.state.operation, "translate");
+});
+
+test("only signed-out users and confirmed inactive accounts require Local", () => {
+    assert.equal(
+        requiresLocalTranslation({ status: "signed_out", hasActiveSubscription: null }),
+        true,
+    );
+    assert.equal(
+        requiresLocalTranslation({ status: "checking", hasActiveSubscription: null }),
+        false,
+    );
+    for (const active of [null, false, true]) {
+        assert.equal(
+            requiresLocalTranslation({ status: "authenticated", hasActiveSubscription: active }),
+            active === false,
+        );
+    }
 });
 
 function store() {

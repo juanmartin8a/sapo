@@ -12,6 +12,8 @@ import { clearLegacyAuth, migrateLegacySession, readLegacyAccountPreview } from 
 import type { AccountPreview } from "@/lib/auth-preview";
 import { AUTH_REFRESH_INTERVAL_MS, type AuthBootstrap } from "../lib/auth-bootstrap";
 
+const PLAN_CHECK_ERROR = "Couldn’t check your plan. Refresh to try again.";
+
 function sessionRejected(error: unknown) {
     return (
         error &&
@@ -112,6 +114,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                 setState((draft) => {
                     draft.hasActiveSubscription = active;
                     draft.isSubscriptionActivating = subscription?.status === "activating";
+                    if (active !== null && draft.error === PLAN_CHECK_ERROR) draft.error = null;
                 });
                 if (
                     subscription?.access_expires_at_ms &&
@@ -134,7 +137,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                     setState((draft) => {
                         draft.hasActiveSubscription = null;
                         draft.isSubscriptionActivating = false;
-                        draft.error = "Couldn’t check your plan. Refresh to try again.";
+                        draft.error = PLAN_CHECK_ERROR;
                     });
             },
         );

@@ -117,8 +117,9 @@ test("manual overrides warn only after discovery and remain usable", async (cont
             : Response.json({ data: [{ id: "available-model" }] }),
     );
     const models = store();
-    models.configure({ enabled: true, serverModel: "manual" });
+    models.configure({ serverModel: "manual" });
     flush();
+    assert.equal(models.state.enabled, false);
     assert.equal(models.serverModelNotFound(), false);
     await models.refreshModels();
     flush();

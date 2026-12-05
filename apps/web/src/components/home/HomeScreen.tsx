@@ -13,8 +13,7 @@ import TranslateButton from "./TranslateButton";
 import TranslationInput from "./TranslationInput";
 
 export default function HomeScreen() {
-    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit, onlineLocked } =
-        useAppState();
+    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit } = useAppState();
     const { busy, characterCount, operationLabel } = translation;
     const [drawerOpen, setDrawerOpen] = createSignal(false);
     const [wideScreen, setWideScreen] = createSignal(false);
@@ -34,18 +33,14 @@ export default function HomeScreen() {
         const limit = inputLimit();
         return limit !== null && characterCount() > limit;
     };
-    const footerError = () =>
-        translation.state.error ||
-        (translation.usesLocalModel() ? localModels.state.error : auth.state.error);
-    const footerMessage = () =>
-        footerError() ||
-        (onlineLocked()
-            ? auth.state.isSubscriptionActivating
-                ? "Your Polyglot subscription is activating."
-                : SUBSCRIPTION_REQUIRED_MESSAGE
-            : "");
-    const showPlanLink = () =>
-        onlineLocked() || translation.state.error === SUBSCRIPTION_REQUIRED_MESSAGE;
+    const footerError = () => {
+        const error = translation.state.error;
+        if (translation.usesLocalModel())
+            return (
+                (error === SUBSCRIPTION_REQUIRED_MESSAGE ? null : error) || localModels.state.error
+            );
+        return error || auth.state.error;
+    };
 
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -275,14 +270,16 @@ export default function HomeScreen() {
                     </HomePager>
                     <div class="workspace-footer">
                         <div class="footer-message">
-                            <p
-                                class={footerError() ? "error-message" : "muted"}
-                                role={footerError() ? "alert" : undefined}
-                            >
-                                {footerMessage()}
-                            </p>
-                            <Show when={showPlanLink()}>
-                                <Link to={`${basePath}/settings/`}>View your plan</Link>
+                            <Show when={footerError()}>
+                                {(error) => (
+                                    <p class="error-message">
+                                        <span role="alert">{error()}</span>
+                                        <Show when={error() === SUBSCRIPTION_REQUIRED_MESSAGE}>
+                                            {" "}
+                                            <Link to={`${basePath}/settings/`}>View your plan</Link>
+                                        </Show>
+                                    </p>
+                                )}
                             </Show>
                             <Show when={notice()}>
                                 <span role="status">{notice()}</span>
