@@ -1,0 +1,18 @@
+{
+    "name": "@sapo/browser-ai",
+    "private": true,
+    "type": "module",
+    "exports": {
+        "./*": "./src/*.ts"
+    },
+    "dependencies": {
+        "@sapo/client-core": "workspace:*",
+        "@wllama/wllama": "3.13.0"
+    },
+    "devDependencies": {
+        "typescript": "6.0.3"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit"
+    }
+}

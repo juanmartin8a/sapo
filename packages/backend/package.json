@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@better-auth/expo": "~1.7.26",
-    "@convex-dev/better-auth": "^0.13.0",
+    "@convex-dev/better-auth": "^0.13.1",
     "better-auth": "~1.7.26",
     "convex": "^1.51.0",
     "zod": "4.6.7",

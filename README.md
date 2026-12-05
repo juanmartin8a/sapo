@@ -8,6 +8,7 @@ SAPO's mobile app, website, and Convex backend live in one Git repository.
 | --- | --- | --- |
 | `@sapo/mobile` | `apps/mobile` | Expo + React Native app, native projects, and EAS configuration |
 | `@sapo/web` | `apps/web` | TanStack Start + Solid 2 website, translator at `/`, and server-side Turso reader |
+| `@sapo/browser-ai` | `packages/browser-ai` | Shared browser and local server model integrations |
 | `@sapo/client-core` | `packages/client-core` | Pure shared streaming transport and client constants |
 | `@sapo/backend` | `packages/backend` | Convex functions, components, generated bindings, and prompt generation |
 
