@@ -13,7 +13,7 @@ function subscriptionState(
     return {
         user_id: "user_1",
         revenuecat_app_user_id: "user_1",
-        plan_key: "free",
+        plan_key: null,
         has_active_subscription: false,
         last_synced_at_ms: 9_000,
         ...overrides,
@@ -36,7 +36,7 @@ describe("observed subscription reconciliation", () => {
         ).toBe(true);
     });
 
-    it("bypasses a fresh free state when the SDK observes active", () => {
+    it("bypasses a fresh inactive state when the SDK observes active", () => {
         expect(
             shouldUseExistingStateForObservedSubscription(
                 subscriptionState(),
@@ -128,7 +128,10 @@ describe("observed subscription reconciliation", () => {
         expect(ctx.runQuery).not.toHaveBeenCalled();
     });
 
-    it("returns a fresh matching backend state without a mutation", async () => {
+    it.each([
+        [true, null],
+        [undefined, "free"],
+    ])("returns inactive access using the requested response format (%s)", async (acceptsNullPlanKey, planKey) => {
         jest.spyOn(Date, "now").mockReturnValue(10_000);
         let queryCount = 0;
         const ctx = {
@@ -147,6 +150,7 @@ describe("observed subscription reconciliation", () => {
                 body: JSON.stringify({
                     expected_user_id: "user_1",
                     observed_active: false,
+                    accepts_null_plan_key: acceptsNullPlanKey,
                 }),
             }),
             { userId: "user_1", user: {} } as any
@@ -156,7 +160,7 @@ describe("observed subscription reconciliation", () => {
         await expect(response.json()).resolves.toMatchObject({
             ok: true,
             status: "inactive",
-            subscription: { has_active_subscription: false, plan_key: "free" },
+            subscription: { has_active_subscription: false, plan_key: planKey },
         });
         expect(ctx.runMutation).not.toHaveBeenCalled();
     });
@@ -167,7 +171,7 @@ describe("observed subscription reconciliation", () => {
         const ctx = {
             runQuery: jest.fn(async () => {
                 queryCount += 1;
-                return queryCount === 1
+                return queryCount !== 2
                     ? subscriptionState({
                           plan_key: "polyglot",
                           has_active_subscription: true,
@@ -198,7 +202,11 @@ describe("observed subscription reconciliation", () => {
         expect(ctx.runMutation).not.toHaveBeenCalled();
     });
 
-    it("preserves confirmed active access while reconciliation is pending", async () => {
+    it.each([
+        ["unexpired", 2_000_001, 200, "active", true],
+        ["expired", 1_000, 202, "activating", false],
+    ] as const)("checks %s access while reconciliation is pending", async (_label, expiry, code, status, active) => {
+        jest.spyOn(Date, "now").mockReturnValue(2_000_000);
         jest.spyOn(subscriptionWorkers, "reconcileObservedSubscriptionStateHandler")
             .mockResolvedValue({
                 status: "pending_active",
@@ -211,7 +219,9 @@ describe("observed subscription reconciliation", () => {
             });
 
         const response = await handleSubscriptionReconciliationRequest(
-            {} as any,
+            { runQuery: async () => subscriptionState({
+                plan_key: "polyglot", has_active_subscription: true, access_expires_at_ms: expiry,
+            }) } as never,
             new Request("https://example.test/subscription/reconcile", {
                 method: "POST",
                 body: JSON.stringify({
@@ -222,11 +232,11 @@ describe("observed subscription reconciliation", () => {
             { userId: "user_1", user: {} } as any
         );
 
-        expect(response.status).toBe(200);
+        expect(response.status).toBe(code);
         await expect(response.json()).resolves.toMatchObject({
             ok: true,
-            status: "active",
-            subscription: { has_active_subscription: true, plan_key: "polyglot" },
+            status,
+            subscription: { has_active_subscription: active, plan_key: active ? "polyglot" : "free" },
         });
     });
 
@@ -235,7 +245,7 @@ describe("observed subscription reconciliation", () => {
             .mockResolvedValue({
                 status: "pending_active",
                 revenuecat_app_user_id: "user_1",
-                plan_key: "free",
+                plan_key: null,
                 has_active_subscription: false,
                 last_synced_at_ms: 9_000,
                 pending_active_expires_at_ms: 15_000,
@@ -249,6 +259,7 @@ describe("observed subscription reconciliation", () => {
                 body: JSON.stringify({
                     expected_user_id: "user_1",
                     observed_active: false,
+                    accepts_null_plan_key: true,
                 }),
             }),
             { userId: "user_1", user: {} } as any
@@ -258,7 +269,7 @@ describe("observed subscription reconciliation", () => {
         await expect(response.json()).resolves.toMatchObject({
             ok: true,
             status: "activating",
-            subscription: { has_active_subscription: false, plan_key: "free" },
+            subscription: { has_active_subscription: false, plan_key: null },
         });
     });
 });

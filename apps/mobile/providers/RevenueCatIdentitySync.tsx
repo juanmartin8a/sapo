@@ -43,7 +43,6 @@ export default function RevenueCatIdentitySync() {
         (state) => state.expireForUser
     );
     const subscriptionUserId = useSubscriptionStatusStore((state) => state.userId);
-    const subscriptionStatus = useSubscriptionStatusStore((state) => state.status);
     const subscriptionAccessExpiresAtMs = useSubscriptionStatusStore(
         (state) => state.accessExpiresAtMs
     );
@@ -97,7 +96,6 @@ export default function RevenueCatIdentitySync() {
 
         applyConvexSubscriptionStatus(userId, {
             status: serverSubscription.status,
-            planKey: serverSubscription.plan_key,
             accessExpiresAtMs:
                 typeof serverSubscription.access_expires_at_ms === "number"
                     ? serverSubscription.access_expires_at_ms
@@ -108,7 +106,6 @@ export default function RevenueCatIdentitySync() {
     useEffect(() => {
         if (
             !subscriptionUserId ||
-            subscriptionStatus !== "active" ||
             typeof subscriptionAccessExpiresAtMs !== "number"
         ) {
             return;
@@ -127,7 +124,7 @@ export default function RevenueCatIdentitySync() {
 
             expirationTimeout = setTimeout(
                 scheduleExpiration,
-                Math.min(remainingMs + 250, maximumExpirationTimerDelayMs)
+                Math.min(remainingMs, maximumExpirationTimerDelayMs)
             );
         };
 
@@ -141,7 +138,6 @@ export default function RevenueCatIdentitySync() {
     }, [
         expireSubscriptionForUser,
         subscriptionAccessExpiresAtMs,
-        subscriptionStatus,
         subscriptionUserId,
     ]);
 

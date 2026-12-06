@@ -2,17 +2,12 @@ import { v } from "convex/values";
 
 import {
     DEFAULT_SUBSCRIPTION_PLAN_LIMITS,
-    SUBSCRIPTION_PLAN_KEYS,
     SUBSCRIPTION_USAGE_OPERATIONS,
     type SubscriptionPlanKey,
     type SubscriptionUsageOperation,
 } from "../../constants/subscriptions";
 import type { MutationCtx } from "../_generated/server";
 
-export const subscriptionPlanKeyValidator = v.union(
-    v.literal(SUBSCRIPTION_PLAN_KEYS.FREE),
-    v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT)
-);
 export const subscriptionUsageOperationValidator = v.union(
     v.literal(SUBSCRIPTION_USAGE_OPERATIONS.TRANSLATE),
     v.literal(SUBSCRIPTION_USAGE_OPERATIONS.RESPELL)
@@ -51,9 +46,7 @@ export async function resolvePlanLimitsForPlanKey(
     const activePlanLimitDoc = [...existingPlanLimitDocs]
         .filter((doc) => doc.is_active)
         .sort((left, right) => right.updated_at_ms - left.updated_at_ms)[0];
-    const defaultPlanLimits = getDefaultPlanLimits(args.plan_key);
-
-    const resolvedPlanLimits = defaultPlanLimits;
+    const resolvedPlanLimits = getDefaultPlanLimits(args.plan_key);
 
     if (!activePlanLimitDoc) {
         await ctx.db.insert("subscription_plan_limits", {

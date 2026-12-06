@@ -15,7 +15,7 @@ const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000;
 export type ConfirmedSubscriptionSnapshot = {
     userId: string;
     status: "active" | "inactive";
-    planKey: SubscriptionPlanKey;
+    planKey: SubscriptionPlanKey | null;
     accessExpiresAtMs: number | null;
     confirmedAtMs: number;
 };
@@ -23,10 +23,6 @@ export type ConfirmedSubscriptionSnapshot = {
 type StoredConfirmedSubscriptionSnapshot = ConfirmedSubscriptionSnapshot & {
     version: typeof CACHE_VERSION;
 };
-
-function isPlanKey(value: unknown): value is SubscriptionPlanKey {
-    return value === SUBSCRIPTION_PLAN_KEYS.FREE || value === SUBSCRIPTION_PLAN_KEYS.POLYGLOT;
-}
 
 export function parseConfirmedSubscriptionSnapshot(
     value: unknown
@@ -44,7 +40,8 @@ export function parseConfirmedSubscriptionSnapshot(
         typeof snapshot.userId !== "string" ||
         snapshot.userId.length === 0 ||
         (snapshot.status !== "active" && snapshot.status !== "inactive") ||
-        !isPlanKey(snapshot.planKey) ||
+        (isActive && snapshot.planKey !== SUBSCRIPTION_PLAN_KEYS.POLYGLOT) ||
+        (!isActive && snapshot.planKey !== null && snapshot.planKey !== "free") ||
         typeof snapshot.confirmedAtMs !== "number" ||
         !Number.isFinite(snapshot.confirmedAtMs) ||
         (isActive &&
@@ -54,7 +51,10 @@ export function parseConfirmedSubscriptionSnapshot(
         return null;
     }
 
-    return snapshot as StoredConfirmedSubscriptionSnapshot;
+    return {
+        ...(snapshot as StoredConfirmedSubscriptionSnapshot),
+        planKey: isActive ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null,
+    };
 }
 
 export async function loadConfirmedSubscriptionSnapshot(

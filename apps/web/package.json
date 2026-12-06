@@ -20,9 +20,10 @@
         "test:browser": "node --conditions=browser --conditions=development --import tsx --test tests/browser/*.test.ts"
     },
     "dependencies": {
-        "@convex-dev/better-auth": "0.13.0",
+        "@convex-dev/better-auth": "0.13.1",
         "@libsql/client": "^0.18.0",
         "@sapo/backend": "workspace:*",
+        "@sapo/browser-ai": "workspace:*",
         "@sapo/client-core": "workspace:*",
         "@solidjs/web": "2.0.0-rc.21",
         "@tanstack/solid-router": "2.0.0-rc.10",

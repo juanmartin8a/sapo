@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/solid-router";
 import { createSignal, Show } from "solid-js";
 import { deleteAccountPath } from "@/lib/translator-paths";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { useAppState } from "@/providers/AppProvider";
 import { TERMS_OF_USE_URL, PRIVACY_POLICY_URL } from "@/constants/translation";
 import { getAuthClient } from "@/lib/auth-client";
@@ -151,30 +152,44 @@ export default function SettingsScreen() {
                                         </>
                                     }
                                 >
-                                    {auth.state.hasActiveSubscription ? "Polyglot" : "Free"}
+                                    {auth.state.hasActiveSubscription
+                                        ? "Polyglot"
+                                        : auth.state.isSubscriptionActivating
+                                          ? "Activating subscription"
+                                          : "No active subscription"}
                                 </Show>
                             </span>
                         </div>
                         <div class="plan-details">
-                            <Show when={auth.state.hasActiveSubscription !== null}>
+                            <Show when={auth.state.hasActiveSubscription === false}>
                                 <p class="muted">
-                                    {plan().translate_monthly_char_limit.toLocaleString()}{" "}
-                                    translation characters per month
-                                    <Show when={auth.state.hasActiveSubscription}>
-                                        {" and "}
-                                        {plan().respell_monthly_char_limit.toLocaleString()}{" "}
-                                        respelling characters per month
-                                    </Show>
-                                    .
+                                    {auth.state.isSubscriptionActivating
+                                        ? "Your Polyglot subscription is activating. You can use Online once it’s confirmed."
+                                        : SUBSCRIPTION_REQUIRED_MESSAGE}
                                 </p>
                             </Show>
-                            <p class="muted">Manage purchases in the SAPO mobile app.</p>
+                            <Show when={auth.state.hasActiveSubscription === true}>
+                                <p class="muted">
+                                    {plan.translate_monthly_char_limit.toLocaleString()} translation
+                                    characters and{" "}
+                                    {plan.respell_monthly_char_limit.toLocaleString()} respelling
+                                    characters per month.
+                                </p>
+                            </Show>
+                            <p class="muted">
+                                Subscribe or manage purchases in the SAPO mobile app.
+                            </p>
+                            <Show when={auth.state.planRefreshError}>
+                                <p class="error-message" role="alert">
+                                    {auth.state.planRefreshError}
+                                </p>
+                            </Show>
                             <button
                                 class="text-button"
-                                disabled={pending() || auth.state.status === "checking"}
-                                onClick={() => void auth.refreshSession()}
+                                disabled={pending() || auth.state.isRefreshingPlan}
+                                onClick={() => void auth.refreshPlan()}
                             >
-                                Refresh plan
+                                {auth.state.isRefreshingPlan ? "Refreshing plan…" : "Refresh plan"}
                             </button>
                         </div>
                     </Show>

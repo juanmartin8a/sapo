@@ -13,8 +13,8 @@ export default function LocalModelSettings() {
             aria-label="Local model configuration"
         >
             <p class="settings-note muted">
-                Translate without a SAPO account. Select Local on the translator to use your model.
-                Respelling uses Online mode.
+                Translate without a SAPO account using a local server or a model loaded in this
+                browser. Respelling uses Online mode.
             </p>
             <fieldset class="local-settings-controls" disabled={!preferencesReady()}>
                 <legend class="sr-only">Local model configuration</legend>

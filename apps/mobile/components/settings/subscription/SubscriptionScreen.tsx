@@ -2,6 +2,7 @@ import type { AppTheme } from '@/constants/theme';
 import useThemeStyles from '@/hooks/useThemeStyles';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Text } from "react-native";
+import { useRouter } from "expo-router";
 import Purchases from "react-native-purchases";
 
 import SubscriptionPlanCard from "@/components/settings/subscription/SubscriptionPlanCard";
@@ -13,6 +14,7 @@ import {
 } from "@/components/settings/subscription/subscriptionDisplay";
 import SettingsScrollView from "@/components/settings/ui/SettingsScrollView";
 import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from "@/constants/legal";
+import { APP_ROUTES } from "@/constants/routes";
 import { useAuthState } from "@/providers/AuthStateProvider";
 import {
     SETTINGS_SCREEN_BOTTOM_PADDING,
@@ -51,6 +53,7 @@ const SUBSCRIPTION_SESSION_CHANGED_MESSAGE =
 
 export default function SubscriptionScreen() {
     const { styles, settingsColors } = useThemeStyles(createStyles);
+    const router = useRouter();
     const { status: authStatus, userId } = useAuthState();
     const {
         hasActiveSubscription: effectiveSubscriptionStatus,
@@ -394,7 +397,9 @@ export default function SubscriptionScreen() {
         userId,
     ]);
 
-    const isSubscribeDisabled =
+    const canSignInToSubscribe =
+        authStatus === "signed_out" && isRevenueCatSupportedPlatform && canUseRevenueCat;
+    const isSubscribeDisabled = !canSignInToSubscribe && (
         !isRevenueCatSupportedPlatform ||
         !canUseRevenueCat ||
         !userId ||
@@ -403,7 +408,8 @@ export default function SubscriptionScreen() {
         isSubscriptionLinkedElsewhere ||
         isSubscriptionUnresolved ||
         isActivatingSubscription ||
-        hasActiveSubscription;
+        hasActiveSubscription
+    );
 
     const handleOpenTermsOfUse = useCallback(() => {
         void Linking.openURL(TERMS_OF_USE_URL);
@@ -459,7 +465,11 @@ export default function SubscriptionScreen() {
                 isPurchasing={isPurchasing}
                 isSubscribeDisabled={isSubscribeDisabled}
                 onSubscribe={() => {
-                    void handleSubscribe();
+                    if (canSignInToSubscribe) {
+                        router.push(APP_ROUTES.AUTH);
+                    } else {
+                        void handleSubscribe();
+                    }
                 }}
                 onOpenTermsOfUse={handleOpenTermsOfUse}
                 onOpenPrivacyPolicy={handleOpenPrivacyPolicy}

@@ -5,8 +5,10 @@ import {
     STREAM_END_MARKER,
     STREAM_ERROR_MARKER,
 } from "@sapo/backend/constants/sapopinguino";
-import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES, SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import type { SubscriptionUsageOperation as TransformationOperation } from "@sapo/backend/constants/subscriptions";
+
+export { SUBSCRIPTION_REQUIRED_MESSAGE };
 
 const STREAM_RESPONSE_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_TIMEOUT_MS = 25_000;
@@ -48,7 +50,7 @@ type TranslationStreamResult =
     | { type: "cancelled" }
     | { type: "timeout"; reason: TranslationStreamTimeoutReason }
     | { type: "auth-error" }
-    | { type: "http-error"; status: number; message: string }
+    | { type: "http-error"; status: number; message: string; errorCode: string | null }
     | { type: "protocol-error"; error: unknown }
     | { type: "transport-error"; error: unknown };
 
@@ -155,14 +157,7 @@ function getStreamErrorMessageFromCode(
     }
 
     if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED) {
-        return "An active subscription is required.";
-    }
-
-    if (
-        errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED ||
-        status === 429
-    ) {
-        return "Quota limit reached.";
+        return SUBSCRIPTION_REQUIRED_MESSAGE;
     }
 
     if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.INPUT_LIMIT_EXCEEDED) {
@@ -175,42 +170,32 @@ function getStreamErrorMessageFromCode(
         return "Account deletion is in progress.";
     }
 
+    if (errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED || status === 429) {
+        return "Quota limit reached.";
+    }
+
     return "An error occurred";
 }
 
-function resolveStreamErrorMessage(responseText: string, status: number) {
-    if (responseText.trim().length === 0) {
-        return getStreamErrorMessageFromCode(null, status);
-    }
-
+function parseStreamErrorCode(responseText: string): string | null {
     try {
-        const parsedResponse = JSON.parse(responseText) as unknown;
-
+        const parsedResponse: unknown = JSON.parse(responseText);
         if (typeof parsedResponse === "object" && parsedResponse !== null) {
-            const typedResponse = parsedResponse as { error?: unknown };
-
-            if (typeof typedResponse.error === "string") {
-                return getStreamErrorMessageFromCode(
-                    typedResponse.error,
-                    status,
-                );
-            }
+            const { error } = parsedResponse as { error?: unknown };
+            return typeof error === "string" ? error : null;
         }
     } catch {
-        return getStreamErrorMessageFromCode(null, status);
+        return null;
     }
 
-    return getStreamErrorMessageFromCode(null, status);
+    return null;
 }
 
-async function readStreamErrorMessage(response: Response) {
+async function readStreamErrorCode(response: Response): Promise<string | null> {
     try {
-        return resolveStreamErrorMessage(
-            await response.text(),
-            response.status,
-        );
+        return parseStreamErrorCode(await response.text());
     } catch {
-        return getStreamErrorMessageFromCode(null, response.status);
+        return null;
     }
 }
 
@@ -295,7 +280,7 @@ function processSSEEvent(
         callbacks.onStreamError(
             data === STREAM_ERROR_MARKER
                 ? "An error occurred"
-                : resolveStreamErrorMessage(data, 500),
+                : getStreamErrorMessageFromCode(parseStreamErrorCode(data), 500),
             "event",
         );
         return { type: "stop" };
@@ -408,44 +393,50 @@ export async function runTranslationStream(
             STREAM_RESPONSE_TIMEOUT_MS,
         );
 
-        let response: Response;
-
-        try {
-            response = await dependencies.fetch(streamUrl, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Accept: "text/event-stream",
-                    Authorization: `Bearer ${convexToken}`,
-                },
-                body: JSON.stringify({
-                    input: requestInput,
-                    streamId: args.streamId,
-                    ...(translateThenRespell
-                        ? {
-                              translateThenRespell: true,
-                              respellLanguage: args.respellLanguage ?? "Source",
-                          }
-                        : {}),
-                }),
-                signal: args.abortController.signal,
-            });
-        } finally {
-            clearResponseTimeout();
-        }
+        const response = await dependencies.fetch(streamUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "text/event-stream",
+                Authorization: `Bearer ${convexToken}`,
+            },
+            body: JSON.stringify({
+                input: requestInput,
+                streamId: args.streamId,
+                ...(translateThenRespell
+                    ? {
+                          translateThenRespell: true,
+                          respellLanguage: args.respellLanguage ?? "Source",
+                      }
+                    : {}),
+            }),
+            signal: args.abortController.signal,
+        });
 
         if (!response.ok) {
             if (!callbacks.isActive()) {
                 return { type: "inactive" };
             }
 
+            const errorCode = await readStreamErrorCode(response);
+            if (streamTimeoutReason !== null) {
+                return { type: "timeout", reason: streamTimeoutReason };
+            }
+            if (!callbacks.isActive()) {
+                return { type: "inactive" };
+            }
+            if (args.abortController.signal.aborted) {
+                return { type: "cancelled" };
+            }
             return {
                 type: "http-error",
                 status: response.status,
-                message: await readStreamErrorMessage(response),
+                message: getStreamErrorMessageFromCode(errorCode, response.status),
+                errorCode,
             };
         }
 
+        clearResponseTimeout();
         const contentType = response.headers.get("content-type") ?? "";
         const responseBody = response.body;
 

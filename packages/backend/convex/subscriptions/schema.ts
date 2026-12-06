@@ -12,9 +12,13 @@ import {
     webhookEventStatusValidator,
 } from "./validators/webhook";
 
+// Keep legacy values readable for records written before online access became paid-only.
+const historicalPlanKey = v.union(v.literal("free"), v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT));
+const historicalWindowType = v.union(v.literal("anchored_monthly"), v.literal("billing_cycle"));
+
 export default defineSchema({
     subscription_plan_limits: defineTable({
-        plan_key: v.union(v.literal(SUBSCRIPTION_PLAN_KEYS.FREE), v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT)),
+        plan_key: historicalPlanKey,
         translate_input_char_limit: v.number(),
         respell_input_char_limit: v.number(),
         translate_monthly_char_limit: v.number(),
@@ -29,7 +33,7 @@ export default defineSchema({
         revenuecat_app_user_id: v.optional(v.string()),
         revenuecat_customer_id: v.optional(v.string()),
         revenuecat_subscription_id: v.optional(v.string()),
-        plan_key: v.union(v.literal(SUBSCRIPTION_PLAN_KEYS.FREE), v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT)),
+        plan_key: v.union(historicalPlanKey, v.null()),
         has_active_subscription: v.boolean(),
         store_subscription_id: v.optional(v.string()),
         store_subscription_period_id: v.optional(v.string()),
@@ -41,10 +45,10 @@ export default defineSchema({
         billing_cycle_end_at_ms: v.optional(v.number()),
         access_expires_at_ms: v.optional(v.number()),
         free_period_anchor_at_ms: v.optional(v.number()),
-        window_type: v.union(v.literal("anchored_monthly"), v.literal("billing_cycle")),
-        window_key: v.string(),
-        window_start_at_ms: v.number(),
-        window_end_at_ms: v.number(),
+        window_type: v.optional(historicalWindowType),
+        window_key: v.optional(v.string()),
+        window_start_at_ms: v.optional(v.number()),
+        window_end_at_ms: v.optional(v.number()),
         last_revenuecat_event_id: v.optional(v.string()),
         last_revenuecat_event_at_ms: v.optional(v.number()),
         sync_attempt_id: v.optional(v.string()),
@@ -73,10 +77,10 @@ export default defineSchema({
     quota_periods: defineTable({
         user_id: v.union(v.string(), v.null()),
         window_key: v.string(),
-        window_type: v.union(v.literal("anchored_monthly"), v.literal("billing_cycle")),
+        window_type: historicalWindowType,
         period_start_at_ms: v.number(),
         period_end_at_ms: v.number(),
-        plan_key: v.union(v.literal(SUBSCRIPTION_PLAN_KEYS.FREE), v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT)),
+        plan_key: historicalPlanKey,
         active_subscription: v.boolean(),
         store_subscription_id: v.optional(v.string()),
         store_subscription_period_id: v.optional(v.string()),

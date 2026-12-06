@@ -104,7 +104,11 @@ export default function AccountControl(props: {
                                     </>
                                 }
                             >
-                                {auth.state.hasActiveSubscription ? "Polyglot" : "Free"}
+                                {auth.state.hasActiveSubscription
+                                    ? "Polyglot"
+                                    : auth.state.isSubscriptionActivating
+                                      ? "Activating subscription"
+                                      : "No active subscription"}
                             </Show>
                         </span>
                     </Show>

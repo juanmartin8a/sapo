@@ -629,6 +629,9 @@
         line-height: 1.6;
         min-width: 0;
     }
+    .footer-message a {
+        text-decoration: underline;
+    }
     .translate-button {
         border: 0;
         border-radius: 0;
@@ -1166,9 +1169,6 @@
             gap: 11px;
             padding: 0 var(--pwa-right-gutter) max(16px, env(safe-area-inset-bottom))
                 var(--pwa-left-gutter);
-        }
-        .footer-message > p:empty {
-            display: none;
         }
         .mobile-single-screen .mobile-tabs {
             display: none;
@@ -2000,8 +2000,10 @@
     }
     .model-dropdown-panel .local-model-fields {
         gap: 14px;
-        padding-top: 14px;
         padding-bottom: var(--model-panel-padding);
+    }
+    .model-dropdown-panel .local-mode-switch ~ .local-model-details .local-model-fields {
+        padding-top: 14px;
     }
     .model-dropdown-panel .local-mode-switch {
         display: grid;

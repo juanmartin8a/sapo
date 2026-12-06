@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/solid-router";
 import { createSignal, onSettled, Show } from "solid-js";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { useAppState } from "@/providers/AppProvider";
 import { sourceLanguageOptions, targetLanguageOptions } from "@/constants/translation";
 import Sidebar from "@/components/sidebar/Sidebar";
@@ -12,8 +13,7 @@ import TranslateButton from "./TranslateButton";
 import TranslationInput from "./TranslationInput";
 
 export default function HomeScreen() {
-    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit, respellLocked } =
-        useAppState();
+    const { translation, localModels, auth, pwa, isPwa, basePath, inputLimit } = useAppState();
     const { busy, characterCount, operationLabel } = translation;
     const [drawerOpen, setDrawerOpen] = createSignal(false);
     const [wideScreen, setWideScreen] = createSignal(false);
@@ -29,11 +29,18 @@ export default function HomeScreen() {
             ? translation.state.translationPreview
             : translation.state.displayText;
     const canCopy = () => translation.state.status === "completed" && copyText().trim().length > 0;
-    const footerError = () =>
-        translation.state.error ||
-        (translation.usesLocalModel() ? localModels.state.error : auth.state.error);
-    const footerMessage = () =>
-        footerError() || (respellLocked() ? "Respelling is a Polyglot feature." : "");
+    const inputOverLimit = () => {
+        const limit = inputLimit();
+        return limit !== null && characterCount() > limit;
+    };
+    const footerError = () => {
+        const error = translation.state.error;
+        if (translation.usesLocalModel())
+            return (
+                (error === SUBSCRIPTION_REQUIRED_MESSAGE ? null : error) || localModels.state.error
+            );
+        return error || auth.state.error;
+    };
 
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -174,12 +181,11 @@ export default function HomeScreen() {
                             <TranslationInput />
                             <div class="pane-bottom">
                                 <span
-                                    class={`character-count ${characterCount() > inputLimit() && inputLimit() > 0 ? "over-limit" : ""}`}
+                                    class={`character-count ${inputOverLimit() ? "over-limit" : ""}`}
                                 >
                                     {characterCount().toLocaleString()}
-                                    <Show when={inputLimit() > 0}>
-                                        {" "}
-                                        / {inputLimit().toLocaleString()}
+                                    <Show when={inputLimit()}>
+                                        {(limit) => <> / {limit().toLocaleString()}</>}
                                     </Show>
                                     <span class="character-unit"> characters</span>
                                 </span>
@@ -264,14 +270,16 @@ export default function HomeScreen() {
                     </HomePager>
                     <div class="workspace-footer">
                         <div class="footer-message">
-                            <p
-                                class={footerError() ? "error-message" : "muted"}
-                                role={footerError() ? "alert" : undefined}
-                            >
-                                {footerMessage()}
-                            </p>
-                            <Show when={respellLocked()}>
-                                <Link to={`${basePath}/settings/`}>View your plan</Link>
+                            <Show when={footerError()}>
+                                {(error) => (
+                                    <p class="error-message">
+                                        <span role="alert">{error()}</span>
+                                        <Show when={error() === SUBSCRIPTION_REQUIRED_MESSAGE}>
+                                            {" "}
+                                            <Link to={`${basePath}/settings/`}>View your plan</Link>
+                                        </Show>
+                                    </p>
+                                )}
                             </Show>
                             <Show when={notice()}>
                                 <span role="status">{notice()}</span>

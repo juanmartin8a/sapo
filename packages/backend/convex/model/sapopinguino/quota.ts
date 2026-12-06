@@ -22,7 +22,7 @@ type ReserveSapopinguinoQuotaResult =
       }
     | {
           status: "blocked";
-          httpStatus: 409 | 429;
+          httpStatus: 403 | 409 | 429;
           reason: string;
       }
     | {
@@ -57,7 +57,6 @@ export async function reserveSapopinguinoQuota(
         operation: SapopinguinoQuotaOperation;
         input: string;
         streamId: string;
-        signupAtMs?: number;
     }
 ): Promise<ReserveSapopinguinoQuotaResult> {
     const inputCharCount = resolveSapopinguinoInputCharacterCount(args.input);
@@ -82,7 +81,6 @@ export async function reserveSapopinguinoQuota(
                 user_id: args.userId,
                 operation: args.operation,
                 input_char_count: inputCharCount,
-                signup_at_ms: args.signupAtMs,
                 now_ms: nowMs,
             }
         )) as typeof reservationResult;
@@ -96,10 +94,12 @@ export async function reserveSapopinguinoQuota(
 
     if (!reservationResult.allowed) {
         const httpStatus =
-            reservationResult.reason === "duplicate_req_id" ||
-            reservationResult.reason === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS
-                ? 409
-                : 429;
+            reservationResult.reason === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED
+                ? 403
+                : reservationResult.reason === "duplicate_req_id" ||
+                    reservationResult.reason === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS
+                  ? 409
+                  : 429;
 
         return {
             status: "blocked",

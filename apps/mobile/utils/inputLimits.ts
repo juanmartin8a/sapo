@@ -11,14 +11,8 @@ export const getInputLimit = (
         return LOCAL_TRANSLATION_INPUT_LIMIT;
     }
 
-    if (hasActiveSubscription === null) {
+    if (hasActiveSubscription !== true) {
         return null;
-    }
-
-    if (!hasActiveSubscription) {
-        return operation === "translate"
-            ? SUBSCRIPTION_PLAN_LIMITS.free.translate_input_char_limit
-            : null;
     }
 
     return operation === "respell"

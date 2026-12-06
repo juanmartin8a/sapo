@@ -11,7 +11,7 @@
       "dependencies": {
         "@babel/runtime": "7.29.14",
         "@better-auth/expo": "~1.7.26",
-        "@convex-dev/better-auth": "^0.13.0",
+        "@convex-dev/better-auth": "^0.13.1",
         "@expo/metro-runtime": "~58.0.17",
         "@expo/ui": "~58.0.28",
         "@gorhom/bottom-sheet": "^5.2.14",
@@ -72,9 +72,10 @@
       "name": "@sapo/web",
       "version": "0.0.1",
       "dependencies": {
-        "@convex-dev/better-auth": "0.13.0",
+        "@convex-dev/better-auth": "0.13.1",
         "@libsql/client": "^0.18.0",
         "@sapo/backend": "workspace:*",
+        "@sapo/browser-ai": "workspace:*",
         "@sapo/client-core": "workspace:*",
         "@solidjs/web": "2.0.0-rc.21",
         "@tanstack/solid-router": "2.0.0-rc.10",
@@ -107,7 +108,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@better-auth/expo": "~1.7.26",
-        "@convex-dev/better-auth": "^0.13.0",
+        "@convex-dev/better-auth": "^0.13.1",
         "@convex-dev/resend": "^0.2.10",
         "better-auth": "~1.7.26",
         "convex": "^1.51.0",
@@ -124,6 +125,16 @@
         "eslint": "^9.39.5",
         "eslint-config-expo": "~58.0.4",
         "jest": "^30.5.2",
+        "typescript": "6.0.3",
+      },
+    },
+    "packages/browser-ai": {
+      "name": "@sapo/browser-ai",
+      "dependencies": {
+        "@sapo/client-core": "workspace:*",
+        "@wllama/wllama": "3.13.0",
+      },
+      "devDependencies": {
         "typescript": "6.0.3",
       },
     },
@@ -360,7 +371,7 @@
 
     "@convex-dev/batch-worker": ["@convex-dev/batch-worker@0.3.6", "", { "dependencies": { "convex-helpers": "^0.1.127" }, "peerDependencies": { "convex": "^1.43.0" } }, "sha512-tR+9DaHR3jG3oqkIFX0ok/6944h7UHEQgT6HTmiuxU+lERYuYMsxA2IWwFD5yTFbCpO3YJhqXU4QdGY90sgUqQ=="],
 
-    "@convex-dev/better-auth": ["@convex-dev/better-auth@0.13.0", "", { "dependencies": { "@better-fetch/fetch": "^1.3.3", "common-tags": "^1.8.2", "convex-helpers": "^0.1.128", "jose": "^6.1.0", "semver": "^7.7.3", "type-fest": "^5.0.0", "zod": "^4.0.0" }, "peerDependencies": { "better-auth": ">=1.7.16 <1.8.0", "convex": "^1.25.0", "react": "^18.3.1 || ^19.0.0" } }, "sha512-U82uCij3drlk8ktHeo6sUrPP06KIPEo1FCmB2VFKnQb+Xbv10gUf05SGJYKiPH1mmCrG2ylFRfUFku3I9vnCTw=="],
+    "@convex-dev/better-auth": ["@convex-dev/better-auth@0.13.1", "", { "dependencies": { "@better-fetch/fetch": "^1.3.3", "common-tags": "^1.8.2", "convex-helpers": "^0.1.128", "jose": "^6.1.0", "semver": "^7.7.3", "type-fest": "^5.0.0", "zod": "^4.0.0" }, "peerDependencies": { "better-auth": ">=1.7.25 <1.8.0", "convex": "^1.25.0", "react": "^18.3.1 || ^19.0.0" } }, "sha512-xztRo6i9SyJJXklvmeXpnSuxAsvOMgd4WwGjCT48WO/jdlRTYOGvvuctdRN19Ebvg6Lk/AflxBGE7+HUvwIyXg=="],
 
     "@convex-dev/rate-limiter": ["@convex-dev/rate-limiter@0.3.2", "", { "peerDependencies": { "convex": "^1.24.8", "react": "^18.2.0 || ^19.0.0" }, "optionalPeers": ["react"] }, "sha512-+oBPsBfFbzdxiF/9XaaTQmVnvDlvEfg/c69/v8LxTbw4VLuiflIKlfnPQL8OS0azXQQ11hcPWHmU8ytFmHKDXA=="],
 
@@ -813,6 +824,8 @@
     "@rtsao/scc": ["@rtsao/scc@1.1.0", "", {}, "sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g=="],
 
     "@sapo/backend": ["@sapo/backend@workspace:packages/backend"],
+
+    "@sapo/browser-ai": ["@sapo/browser-ai@workspace:packages/browser-ai"],
 
     "@sapo/client-core": ["@sapo/client-core@workspace:packages/client-core"],
 

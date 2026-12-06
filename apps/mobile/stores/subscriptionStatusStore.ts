@@ -1,9 +1,6 @@
 import { create } from "zustand";
 
-import {
-    SUBSCRIPTION_PLAN_KEYS,
-    type SubscriptionPlanKey,
-} from "@/constants/subscription";
+import { SUBSCRIPTION_PLAN_KEYS, type SubscriptionPlanKey } from "@/constants/subscription";
 import {
     clearConfirmedSubscriptionSnapshot,
     loadConfirmedSubscriptionSnapshot,
@@ -19,7 +16,7 @@ interface SubscriptionStatusStoreProps {
     status: SubscriptionStatus;
     // Activation retains the latest access value confirmed by Convex.
     hasActiveSubscription: boolean | null;
-    planKey: SubscriptionPlanKey;
+    planKey: SubscriptionPlanKey | null;
     accessExpiresAtMs: number | null;
 
     setCurrentUser: (userId: string | null) => void;
@@ -28,7 +25,6 @@ interface SubscriptionStatusStoreProps {
         userId: string,
         subscription: {
             status: ConvexSubscriptionStatus;
-            planKey: SubscriptionPlanKey;
             accessExpiresAtMs: number | null;
         }
     ) => boolean;
@@ -51,7 +47,7 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
     userId: null,
     status: "inactive",
     hasActiveSubscription: false,
-    planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+    planKey: null,
     accessExpiresAtMs: null,
     setCurrentUser: (userId) => {
         set((state) => {
@@ -63,7 +59,7 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
                 userId,
                 status: userId ? "checking" : "inactive",
                 hasActiveSubscription: userId ? null : false,
-                planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+                planKey: null,
                 accessExpiresAtMs: null,
             };
         });
@@ -103,31 +99,29 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             }
 
             didSet = true;
-            const hasActiveSubscription = getHasActiveSubscription(
-                subscription.status,
-                state.hasActiveSubscription
-            );
-            const planKey = subscription.status === "activating"
-                ? state.planKey
-                : subscription.planKey;
-            const accessExpiresAtMs = subscription.status === "active"
+            const nowMs = Date.now();
+            const expired = subscription.accessExpiresAtMs === null || subscription.accessExpiresAtMs <= nowMs;
+            const status = subscription.status === "active" && expired ? "inactive" : subscription.status;
+            const hasActiveSubscription = getHasActiveSubscription(status, state.hasActiveSubscription);
+            const planKey = hasActiveSubscription === true ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null;
+            const accessExpiresAtMs = status === "active"
                 ? subscription.accessExpiresAtMs
-                : subscription.status === "activating"
+                : status === "activating"
                   ? state.accessExpiresAtMs
                   : null;
 
-            if (subscription.status !== "activating") {
+            if (status !== "activating") {
                 confirmedSnapshot = {
                     userId,
-                    status: subscription.status,
+                    status,
                     planKey,
                     accessExpiresAtMs,
-                    confirmedAtMs: Date.now(),
+                    confirmedAtMs: nowMs,
                 };
             }
 
             return {
-                status: subscription.status,
+                status,
                 hasActiveSubscription,
                 planKey,
                 accessExpiresAtMs,
@@ -150,9 +144,9 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
 
             didExpire = true;
             return {
-                status: "inactive",
+                status: state.status === "activating" ? "activating" : "inactive",
                 hasActiveSubscription: false,
-                planKey: SUBSCRIPTION_PLAN_KEYS.FREE,
+                planKey: null,
                 accessExpiresAtMs: null,
             };
         });

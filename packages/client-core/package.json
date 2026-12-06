@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./translation-stream": "./src/translation-stream.ts",
-    "./constants/*": "./src/constants/*.ts"
+    "./constants/*": "./src/constants/*.ts",
+    "./translation-request": "./src/translation-request.ts"
   },
   "dependencies": {
     "@sapo/backend": "workspace:*",

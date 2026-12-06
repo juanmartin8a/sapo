@@ -126,7 +126,6 @@ export async function prepareSapopinguinoRequest(
             operation: args.operation,
             input: sanitizedInput.userInput,
             streamId: body.streamId,
-            signupAtMs: auth.user.createdAt,
         });
 
         if (quotaReservation.status === "blocked") {

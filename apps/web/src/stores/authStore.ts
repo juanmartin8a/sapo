@@ -1,6 +1,7 @@
 import { createStore } from "solid-js";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api } from "@sapo/backend/api";
+import { HTTP_ROUTES } from "@sapo/backend/constants/http";
 import {
     clearConvexAccessToken,
     getAuthClient,
@@ -10,6 +11,8 @@ import {
 import { clearLegacyAuth, migrateLegacySession, readLegacyAccountPreview } from "@/lib/auth-legacy";
 import type { AccountPreview } from "@/lib/auth-preview";
 import { AUTH_REFRESH_INTERVAL_MS, type AuthBootstrap } from "../lib/auth-bootstrap";
+
+const PLAN_CHECK_ERROR = "Couldn’t check your plan. Refresh to try again.";
 
 function sessionRejected(error: unknown) {
     return (
@@ -28,6 +31,9 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
         name: initialAuth?.account?.name ?? (null as string | null),
         accountPreview: null as AccountPreview | null,
         hasActiveSubscription: null as boolean | null,
+        isSubscriptionActivating: false,
+        isRefreshingPlan: false,
+        planRefreshError: null as string | null,
         error: null as string | null,
         sessionRevision: 0,
     });
@@ -37,6 +43,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
     let generation = 0;
     let subscriptionGeneration = 0;
     let refreshPromise: Promise<void> | null = null;
+    let planRefreshController: AbortController | null = null;
     let previewTimer: ReturnType<typeof setTimeout> | null = null;
     let previewRestored = initialAuth !== undefined;
     let signingOut = false;
@@ -73,6 +80,8 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
     ) {
         if (status === "signed_out") lastVerifiedAtMs = Date.now();
         clearSubscription();
+        planRefreshController?.abort();
+        planRefreshController = null;
         setAccountPreview(preview);
         client?.setAuth(async () => null);
         setState((draft) => {
@@ -81,6 +90,9 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
             draft.email = null;
             draft.name = null;
             draft.hasActiveSubscription = null;
+            draft.isSubscriptionActivating = false;
+            draft.isRefreshingPlan = false;
+            draft.planRefreshError = null;
             draft.error = null;
         });
     }
@@ -98,32 +110,45 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                 if (subscriptionRun !== subscriptionGeneration) return;
                 if (expiryTimer) clearTimeout(expiryTimer);
                 expiryTimer = null;
-                const active = subscription?.has_active_subscription ?? null;
+                const expiresAt = subscription?.access_expires_at_ms;
+                const active =
+                    subscription == null
+                        ? null
+                        : subscription.has_active_subscription &&
+                          typeof expiresAt === "number" &&
+                          expiresAt > Date.now();
                 setState((draft) => {
                     draft.hasActiveSubscription = active;
+                    draft.isSubscriptionActivating = subscription?.status === "activating";
+                    if (active !== null && draft.error === PLAN_CHECK_ERROR) draft.error = null;
                 });
-                if (
-                    subscription?.access_expires_at_ms &&
-                    subscription.access_expires_at_ms > Date.now()
-                ) {
-                    const delay = Math.max(0, subscription.access_expires_at_ms - Date.now());
-                    expiryTimer = setTimeout(
-                        () => {
-                            setState((draft) => {
-                                draft.hasActiveSubscription = null;
-                            });
-                            void refreshSession();
-                        },
-                        Math.min(delay + 100, 2_147_483_647),
-                    );
+                if (active && typeof expiresAt === "number") {
+                    const checkExpiry = () => {
+                        const remaining = expiresAt - Date.now();
+                        if (remaining > 0) {
+                            expiryTimer = setTimeout(
+                                checkExpiry,
+                                Math.min(remaining, 2_147_483_647),
+                            );
+                            return;
+                        }
+                        expiryTimer = null;
+                        setState((draft) => {
+                            draft.hasActiveSubscription = false;
+                        });
+                    };
+                    checkExpiry();
                 }
             },
             () => {
-                if (subscriptionRun === subscriptionGeneration)
-                    setState((draft) => {
-                        draft.hasActiveSubscription = null;
-                        draft.error = "Couldn’t check your plan. Refresh to try again.";
-                    });
+                if (subscriptionRun !== subscriptionGeneration) return;
+                if (expiryTimer) clearTimeout(expiryTimer);
+                expiryTimer = null;
+                setState((draft) => {
+                    draft.hasActiveSubscription = null;
+                    draft.isSubscriptionActivating = false;
+                    draft.error = PLAN_CHECK_ERROR;
+                });
             },
         );
     }
@@ -168,7 +193,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                         state.accountPreview?.userId === userId ? state.accountPreview : null,
                     );
                 setState((draft) => {
-                    draft.error = null;
+                    if (draft.error !== PLAN_CHECK_ERROR) draft.error = null;
                 });
                 const token = await getConvexAccessToken();
                 if (run !== generation) return;
@@ -220,6 +245,68 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
             refreshPromise = null;
         });
         return refreshPromise;
+    }
+
+    async function refreshPlan() {
+        const userId = state.userId;
+        if (disposed || signingOut || !userId || planRefreshController) return;
+
+        const controller = new AbortController();
+        planRefreshController = controller;
+        const timeout = setTimeout(() => controller.abort(), 10_000);
+        setState((draft) => {
+            draft.isRefreshingPlan = true;
+            draft.planRefreshError = null;
+        });
+
+        try {
+            const token = await getConvexAccessToken();
+            if (planRefreshController !== controller) return;
+            const response = await fetch(
+                new URL(
+                    HTTP_ROUTES.SUBSCRIPTION_RECONCILIATION,
+                    import.meta.env.VITE_CONVEX_SITE_URL,
+                ),
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        expected_user_id: userId,
+                        observed_active: false,
+                        accepts_null_plan_key: true,
+                        refresh: true,
+                    }),
+                    signal: controller.signal,
+                },
+            );
+            if (planRefreshController !== controller) return;
+            if (response.status === 429) {
+                setState((draft) => {
+                    draft.planRefreshError = "Too many plan refreshes. Please try again later.";
+                });
+                return;
+            }
+            if (!response.ok) throw new Error("Subscription reconciliation failed.");
+
+            // The authenticated Convex query stays authoritative for entitlement and expiry.
+            subscribeToPlan(userId);
+        } catch {
+            if (planRefreshController === controller)
+                setState((draft) => {
+                    draft.planRefreshError = "Couldn’t refresh your plan. Please try again.";
+                });
+        } finally {
+            clearTimeout(timeout);
+            if (planRefreshController === controller) {
+                planRefreshController = null;
+                setState((draft) => {
+                    draft.isRefreshingPlan = false;
+                });
+            }
+        }
     }
 
     async function signOut() {
@@ -325,12 +412,15 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
         initialize,
         refreshIfStale,
         refreshSession,
+        refreshPlan,
         signOut,
         handleSessionChange,
         dispose: () => {
             disposed = true;
             ++generation;
             clearSubscription();
+            planRefreshController?.abort();
+            planRefreshController = null;
             if (previewTimer) clearTimeout(previewTimer);
             void client?.close();
             client = null;

@@ -44,7 +44,7 @@ function createSubscriptionState(overrides: Partial<CurrentSubscriptionState> = 
     return {
         user_id: "user_1",
         revenuecat_app_user_id: "rc_user_1",
-        plan_key: "free",
+        plan_key: null,
         has_active_subscription: false,
         last_synced_at_ms: 1_000,
         ...overrides,
@@ -141,7 +141,7 @@ function createWebhookProcessingCtx(args: {
                     revenuecat_customer_id: leaseState?.revenuecat_customer_id,
                     revenuecat_subscription_id:
                         leaseState?.revenuecat_subscription_id,
-                    plan_key: leaseState?.plan_key ?? "free",
+                    plan_key: leaseState?.plan_key ?? null,
                     has_active_subscription: leaseState?.has_active_subscription ?? false,
                     last_synced_at_ms: leaseState?.last_synced_at_ms ?? 0,
                     billing_cycle_end_at_ms: leaseState?.billing_cycle_end_at_ms,
@@ -185,7 +185,7 @@ function createWebhookProcessingCtx(args: {
                 ) {
                     return {
                         status: "pending_active",
-                        plan_key: args.existing_state?.plan_key ?? "free",
+                        plan_key: args.existing_state?.plan_key ?? null,
                         has_active_subscription: args.existing_state?.has_active_subscription ?? false,
                         last_synced_at_ms: args.existing_state?.last_synced_at_ms ?? 0,
                         pending_active_signal_at_ms: activeSignalAtMs,
@@ -194,7 +194,7 @@ function createWebhookProcessingCtx(args: {
 
                 return {
                     status: args.existing_state ? "updated" : "created",
-                    plan_key: "free",
+                    plan_key: null,
                     has_active_subscription: false,
                     last_synced_at_ms: mutationArgs.synced_at_ms,
                 };
@@ -818,6 +818,47 @@ describe("RevenueCat reconciliation routing", () => {
         });
     });
 
+    it("rechecks a fresh inactive result when the client explicitly refreshes the plan", async () => {
+        configureReadEnv();
+        process.env.REVENUECAT_ON_DEMAND_SYNC_AFTER_MS = "60000";
+        jest.spyOn(Date, "now").mockReturnValue(3_000);
+        const fetchMock = jest.fn(async () => jsonResponse(200, { items: [] })) as jest.MockedFunction<typeof fetch>;
+        globalThis.fetch = fetchMock;
+        const { ctx, reconciliationBegins } = createWebhookProcessingCtx({
+            event_at_ms: 1_000,
+            existing_state: createSubscriptionState(),
+        });
+
+        await expect(reconcileObservedSubscriptionStateHandler(ctx as any, {
+            user_id: "user_1",
+            observed_active: false,
+            refresh: true,
+        })).resolves.toMatchObject({ status: "updated", has_active_subscription: false });
+
+        expect(reconciliationBegins).toEqual([expect.objectContaining({ client_reconciliation: true })]);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("still honors the provider retry window when the client refreshes the plan", async () => {
+        configureReadEnv();
+        jest.spyOn(Date, "now").mockReturnValue(3_000);
+        const fetchMock = jest.fn() as jest.MockedFunction<typeof fetch>;
+        globalThis.fetch = fetchMock;
+        const { ctx, reconciliationBegins } = createWebhookProcessingCtx({
+            event_at_ms: 1_000,
+            existing_state: createSubscriptionState({ next_refresh_attempt_at_ms: 4_000 }),
+        });
+
+        await expect(reconcileObservedSubscriptionStateHandler(ctx as any, {
+            user_id: "user_1",
+            observed_active: false,
+            refresh: true,
+        })).resolves.toMatchObject({ status: "refresh_failed", retry_at_ms: 4_000 });
+
+        expect(reconciliationBegins).toHaveLength(0);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("uses active entitlements first for client-observed purchase and restore state", async () => {
         configureReadEnv();
         jest.spyOn(Date, "now").mockReturnValue(3_000);
@@ -1178,7 +1219,7 @@ describe("RevenueCat reconciliation routing", () => {
         expect(reconciliationBegins).toHaveLength(0);
     });
 
-    it("lets an expired subscriber use the free plan during refresh backoff", async () => {
+    it("defers expired access to the quota gate during refresh backoff", async () => {
         configureReadEnv();
         process.env.REVENUECAT_ON_DEMAND_SYNC_AFTER_MS = "1000";
         jest.spyOn(Date, "now").mockReturnValue(3_000);
@@ -1218,7 +1259,7 @@ describe("RevenueCat reconciliation routing", () => {
         const runMutation = jest.fn(async () => ({
             status: "in_progress",
             revenuecat_app_user_id: "rc_user_1",
-            plan_key: "free",
+            plan_key: null,
             has_active_subscription: false,
             last_synced_at_ms: 1_000,
             retry_at_ms: 93_000,
@@ -1410,7 +1451,7 @@ describe("RevenueCat reconciliation routing", () => {
                 if (mutationArgs.snapshot) {
                     return {
                         status: "updated",
-                        plan_key: "free",
+                        plan_key: null,
                         has_active_subscription: false,
                         last_synced_at_ms: 3_000,
                     };
@@ -1691,7 +1732,7 @@ describe("pending activation scheduling", () => {
         const runMutation = jest.fn(async (..._args: unknown[]) => ({
             status: "acquired",
             revenuecat_app_user_id: "rc_user_1",
-            plan_key: "free",
+            plan_key: null,
             has_active_subscription: false,
             last_synced_at_ms: 0,
             pending_active_signal_at_ms: 1_000,
@@ -2035,7 +2076,7 @@ describe("user deletion scheduling", () => {
                     return {
                         status: "acquired",
                         revenuecat_app_user_id: "rc_user_1",
-                        plan_key: "free",
+                        plan_key: null,
                         has_active_subscription: false,
                         last_synced_at_ms: 1_000,
                     };
@@ -2044,7 +2085,7 @@ describe("user deletion scheduling", () => {
                 if (mutationArgs.snapshot) {
                     return {
                         status: "created",
-                        plan_key: "free",
+                        plan_key: null,
                         has_active_subscription: false,
                         last_synced_at_ms: 1_000,
                     };

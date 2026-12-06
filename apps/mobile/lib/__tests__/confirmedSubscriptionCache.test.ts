@@ -19,6 +19,17 @@ describe("confirmed subscription cache", () => {
         });
     });
 
+    it("reads an old inactive snapshot without carrying over its former plan", () => {
+        expect(parseConfirmedSubscriptionSnapshot({
+            version: 1,
+            userId: "user-a",
+            status: "inactive",
+            planKey: "free",
+            accessExpiresAtMs: null,
+            confirmedAtMs: 5_000,
+        })).toMatchObject({ status: "inactive", planKey: null });
+    });
+
     it("rejects malformed and unbounded active snapshots", () => {
         expect(parseConfirmedSubscriptionSnapshot(null)).toBeNull();
         expect(parseConfirmedSubscriptionSnapshot({

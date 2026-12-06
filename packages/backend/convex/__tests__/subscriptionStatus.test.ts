@@ -61,7 +61,7 @@ describe("current subscription status", () => {
         ).toEqual({
             status: "inactive",
             has_active_subscription: false,
-            plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+            plan_key: null,
         });
     });
 
@@ -71,14 +71,14 @@ describe("current subscription status", () => {
                 {
                     has_active_subscription: false,
                     pending_active_expires_at_ms: 6_000,
-                    plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+                    plan_key: null,
                 },
                 5_000
             )
         ).toEqual({
             status: "activating",
             has_active_subscription: false,
-            plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+            plan_key: null,
         });
     });
 
@@ -95,7 +95,7 @@ describe("current subscription status", () => {
         ).toEqual({
             status: "inactive",
             has_active_subscription: false,
-            plan_key: SUBSCRIPTION_PLAN_KEYS.FREE,
+            plan_key: null,
         });
     });
 });

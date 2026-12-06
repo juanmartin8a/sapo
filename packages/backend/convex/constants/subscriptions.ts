@@ -1,15 +1,8 @@
 export const SUBSCRIPTION_PLAN_KEYS = {
-    FREE: "free",
     POLYGLOT: "polyglot",
 } as const;
 
 export const DEFAULT_SUBSCRIPTION_PLAN_LIMITS = {
-    free: {
-        translate_input_char_limit: 500,
-        respell_input_char_limit: 0,
-        translate_monthly_char_limit: 5_000,
-        respell_monthly_char_limit: 0,
-    },
     polyglot: {
         translate_input_char_limit: 10_000,
         respell_input_char_limit: 2_000,
@@ -30,6 +23,9 @@ export const SUBSCRIPTION_QUOTA_ERROR_CODES = {
     MONTHLY_LIMIT_EXCEEDED: "monthly_limit_exceeded",
     USER_DELETION_IN_PROGRESS: "user_deletion_in_progress",
 } as const;
+
+export const SUBSCRIPTION_REQUIRED_MESSAGE =
+    "Online translation and respelling require an active Polyglot subscription.";
 
 export const INPUT_CHARACTERS_QUOTA_UNIT = "input_characters";
 export const PENDING_ACTIVE_SIGNAL_TTL_MS = 5 * 60 * 1000;

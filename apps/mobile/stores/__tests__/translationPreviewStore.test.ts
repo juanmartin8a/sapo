@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import useTranslationStore from "../translationStore";
 import useTransformationOperationStore from "../transformationOperationStore";
 import useLanguageSelectionStore from "../languageSelectionStore";
@@ -77,5 +78,60 @@ describe("combined translation display", () => {
         finish();
         await request;
         expect(useTranslationStore.getState().translationPreview).toBe("");
+    });
+});
+
+it.each([
+    ["translate", false, "online translation"],
+    ["respell", false, "online respelling"],
+    ["respell", true, "online translate & respell"],
+] as const)("names the attempted %s action (combined: %s) when the server denies subscription access", async (operation, translateThenRespell, label) => {
+    useTransformationOperationStore.setState({ operation, translateThenRespell });
+    const deniedResponse = {
+        type: "http-error" as const,
+        status: 403,
+        errorCode: "subscription_required",
+        message: "Generic server message",
+    };
+    mockStream.mockResolvedValueOnce(deniedResponse);
+
+    await useTranslationStore.getState().sendMessage("Hello");
+
+    expect(useTranslationStore.getState().streamError).toEqual({
+        message: `Couldn’t start ${label} because your account doesn’t have active Polyglot access.`
+            + (operation === "translate" ? " You can translate locally for free with a downloaded model." : ""),
+        subscriptionRequired: true,
+    });
+});
+
+it("recognizes a subscription denial from a stream result without an error code", async () => {
+    const legacyResponse = {
+        type: "http-error",
+        status: 403,
+        message: SUBSCRIPTION_REQUIRED_MESSAGE,
+    } as Awaited<ReturnType<typeof runTranslationStream>>;
+    mockStream.mockResolvedValueOnce(legacyResponse);
+
+    await useTranslationStore.getState().sendMessage("Hello");
+
+    expect(useTranslationStore.getState().streamError).toEqual({
+        message: "Couldn’t start online translate & respell because your account doesn’t have active Polyglot access.",
+        subscriptionRequired: true,
+    });
+});
+
+it("does not offer a subscription when the service is temporarily unavailable", async () => {
+    const unavailableResponse = {
+        type: "http-error" as const,
+        status: 503,
+        errorCode: null,
+        message: "An error occurred",
+    };
+    mockStream.mockResolvedValueOnce(unavailableResponse);
+
+    await useTranslationStore.getState().sendMessage("Hello");
+
+    expect(useTranslationStore.getState().streamError).toEqual({
+        message: "Couldn’t start online translate & respell right now. Try again in a moment.",
     });
 });

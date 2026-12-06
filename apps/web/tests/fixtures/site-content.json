@@ -8,7 +8,7 @@
         "multilingual-phonetic-representations/index.html": "17933087fda4f2c539b586466f5ed27d9fba7bb3479369ba017d5f8f7f1f42b6",
         "privacy-policy/index.html": "2550d02b8b05fd9e571bc5f9ac57f1f1b4be19b1e4a0174d3a5ab46613b06bd9",
         "support/index.html": "6e95546eb44b6ce68290beee2bba6937459e73a956d7dc3d491627cbeaa8d700",
-        "terms-of-use/index.html": "bc78b639379b829e853290150d8f9aec45f9ae0e2c2c5c1436db69ed379139ec"
+        "terms-of-use/index.html": "25445e29c3a3bfaabc183ed53f8ba0f4263b17ff7ef2695526fb91bad02e2991"
     },
     "markdown": {
         "database-about.md": {
@@ -24,8 +24,8 @@
             "html": "24ea53d9451e8d4efc8be42b2963bdea08a734f24dafbbd6feb83ef0f122ac36"
         },
         "terms-of-use.md": {
-            "source": "5079b5d1e4ee5517754753c05982c5337d38895a175216dcf02f899359c9dcda",
-            "html": "1ee8f4f0b3de78717f7157b23e01c15698a678f8ee3f8b43f2e13f20ae27440b"
+            "source": "5f976c765fe53bc2c038185f24de05d2d715af7d067444acab859db63764aa8d",
+            "html": "45243efc2c135069b7135b61ac99a0b620d1a2cc5809edc49b364359d8bb1d37"
         }
     },
     "assets": {

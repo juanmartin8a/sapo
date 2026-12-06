@@ -330,6 +330,8 @@ export default function HomeScreen() {
                                     title={"S A P O"}
                                     leftComponent={(
                                         <TouchableWithoutFeedback
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Translation options"
                                             onPressIn={handleSidebarPressIn}
                                             onPress={openSidebar}
                                             onPressOut={handleSidebarPressOut}
