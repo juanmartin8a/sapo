@@ -68,25 +68,26 @@ async function updateQuickActions() {
 
 async function loadAccount() {
     const label = element("account");
-    if (!cloudConfigured) {
-        label.textContent = "Online needs a Convex deployment.";
-        return;
-    }
     try {
+        if (!cloudConfigured) {
+            label.textContent = "Online needs a Convex deployment.";
+            return;
+        }
         account = await send<Account | null>("account:get");
         if (account) {
             const identity = account.email || account.name || "SAPO account";
             accountButton.textContent = identity;
             accountButton.title = identity;
             accountButton.classList.add("account-identity");
-            label.hidden = true;
-        } else {
-            label.textContent = "Signed out";
         }
     } catch (error) {
         label.textContent = errorMessage(error, "Account unavailable");
+    } finally {
+        label.hidden = !label.textContent;
+        element("account-loading").hidden = true;
+        accountButton.hidden = false;
+        accountButton.disabled = !cloudConfigured;
     }
-    accountButton.disabled = false;
 }
 
 async function refreshBrowserStatus() {
@@ -214,6 +215,10 @@ async function runServerSettings(discovery: boolean) {
 
 async function initialize() {
     element<HTMLAnchorElement>("website").href = website;
+    accountButton.addEventListener("click", () => {
+        void send("account:open", { signedIn: Boolean(account) }).catch(fail);
+    });
+    void loadAccount();
     preferences = await getPreferences();
     renderAppearance(preferences.theme);
     options(target, outputLanguages);
@@ -288,9 +293,6 @@ async function initialize() {
     element("manage-models").addEventListener("click", () => {
         void chrome.runtime.openOptionsPage().catch(fail);
     });
-    accountButton.addEventListener("click", () => {
-        void send("account:open", { signedIn: Boolean(account) }).catch(fail);
-    });
     quickActions.addEventListener("change", () => void updateQuickActions());
     void send<boolean>("tab:status")
         .catch(() => false)
@@ -298,7 +300,6 @@ async function initialize() {
             quickActions.checked = enabled;
             quickActions.disabled = false;
         });
-    void loadAccount();
 }
 
 void initialize().catch(fail);

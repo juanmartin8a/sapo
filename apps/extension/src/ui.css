@@ -179,16 +179,23 @@ button.primary:hover:not(:disabled) {
     border-radius: 10px;
     font-weight: 500;
 }
-.popup button.quiet,
-.popup #account-button {
+.popup button.quiet {
     background: transparent;
     border-color: transparent;
 }
-.popup button.quiet:hover,
-.popup #account-button:hover:not(:disabled, .account-identity) {
+.popup button.quiet:hover {
     background: var(--raised);
 }
+#account-button {
+    background: light-dark(#f2f2f2, #222222);
+    border-color: transparent;
+}
+#account-button:hover:not(:disabled, .account-identity) {
+    opacity: 0.84;
+}
 #account-button.account-identity {
+    background: transparent;
+    padding: 0;
     font-weight: 400;
 }
 #account-button.account-identity:hover:not(:disabled) {
@@ -303,23 +310,27 @@ button.primary:hover:not(:disabled) {
         content: none;
     }
 }
+#account-loading::after,
 .switch-row:has(input[data-loading]) > span::after {
     content: "";
     display: inline-block;
     width: 12px;
     height: 12px;
-    margin-inline-start: 8px;
     border: 2px solid currentColor;
     border-inline-end-color: transparent;
     border-radius: 50%;
+}
+.switch-row:has(input[data-loading]) > span::after {
+    margin-inline-start: 8px;
     vertical-align: -2px;
 }
 @media (prefers-reduced-motion: no-preference) {
+    #account-loading::after,
     .switch-row:has(input[data-loading]) > span::after {
-        animation: activation-spin 0.8s linear infinite;
+        animation: spin 0.8s linear infinite;
     }
 }
-@keyframes activation-spin {
+@keyframes spin {
     to {
         transform: rotate(1turn);
     }
@@ -443,6 +454,12 @@ label > :is(input, select) {
 }
 #account {
     min-width: 0;
+}
+#account-loading {
+    display: grid;
+    align-items: center;
+    min-height: 36px;
+    margin-inline-start: auto;
 }
 #account-button {
     flex: none;
