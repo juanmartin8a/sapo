@@ -186,11 +186,11 @@ button.primary:hover:not(:disabled) {
 .popup button.quiet:hover {
     background: var(--raised);
 }
-#account-button {
+.popup button.raised {
     background: light-dark(#f2f2f2, #222222);
     border-color: transparent;
 }
-#account-button:hover:not(:disabled, .account-identity) {
+.popup button.raised:hover:not(:disabled) {
     opacity: 0.84;
 }
 #account-button.account-identity {
