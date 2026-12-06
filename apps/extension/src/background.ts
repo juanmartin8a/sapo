@@ -70,17 +70,20 @@ async function openModelRuntime() {
     return creating;
 }
 
+function sendSelectionMessage(tabId: number, message: ContentMessage) {
+    return chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
+}
+
 async function useSelection(tabId: number, message: ContentMessage) {
-    const send = () => chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
     try {
-        if (await send()) return;
+        if (await sendSelectionMessage(tabId, message)) return;
     } catch {
         // The first invocation on a page needs to inject the selection controls.
     }
     const target = { tabId };
     await chrome.scripting.insertCSS({ target, files: ["content.css"], origin: "USER" });
     await chrome.scripting.executeScript({ target, files: ["content.js"] });
-    await send();
+    await sendSelectionMessage(tabId, message);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -154,11 +157,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             );
             break;
         }
-        case "tab:enable":
+        case "tab:status":
+        case "tab:set-quick-actions":
             task = (async () => {
                 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-                if (tab?.id === undefined) throw new Error("Open a webpage to use SAPO.");
-                await useSelection(tab.id, { type: "selection:enable" });
+                const tabId = tab?.id;
+                if (type === "tab:status") {
+                    if (tabId === undefined) return false;
+                    const enabled = await sendSelectionMessage(tabId, {
+                        type: "selection:status",
+                    }).catch(() => false);
+                    return enabled === true;
+                }
+                if (tabId === undefined) throw new Error("Open a webpage to use SAPO.");
+                await useSelection(tabId, {
+                    type: "selection:set-quick-actions",
+                    enabled: message.enabled === true,
+                });
             })();
             break;
         case "model:open":

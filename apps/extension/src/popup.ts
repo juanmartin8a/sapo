@@ -33,7 +33,7 @@ const models = element<HTMLDataListElement>("models");
 const discover = element<HTMLButtonElement>("discover");
 const accountButton = element<HTMLButtonElement>("account-button");
 const settingsToggle = element<HTMLButtonElement>("settings-toggle");
-const enable = element<HTMLButtonElement>("enable");
+const quickActions = element<HTMLInputElement>("quick-actions-toggle");
 const status = element("status");
 let preferences: Preferences;
 let account: Account | null = null;
@@ -47,6 +47,25 @@ function fail(error: unknown) {
     message(errorMessage(error, "SAPO is unavailable. Try again."), true);
 }
 
+async function updateQuickActions() {
+    const enabled = quickActions.checked;
+    message("");
+    quickActions.disabled = true;
+    quickActions.setAttribute("aria-busy", "true");
+    const spinnerDelay = setTimeout(() => quickActions.setAttribute("data-loading", ""), 200);
+    try {
+        await send("tab:set-quick-actions", { enabled });
+    } catch {
+        quickActions.checked = !enabled;
+        message("Couldn’t change the selection popup setting on this tab.", true);
+    } finally {
+        clearTimeout(spinnerDelay);
+        quickActions.removeAttribute("data-loading");
+        quickActions.removeAttribute("aria-busy");
+        quickActions.disabled = false;
+    }
+}
+
 async function loadAccount() {
     const label = element("account");
     if (!cloudConfigured) {
@@ -55,13 +74,19 @@ async function loadAccount() {
     }
     try {
         account = await send<Account | null>("account:get");
-        label.textContent = account?.email || account?.name || "Signed out";
-        accountButton.textContent = account ? "Manage account" : "Sign in";
-        accountButton.disabled = false;
+        if (account) {
+            const identity = account.email || account.name || "SAPO account";
+            accountButton.textContent = identity;
+            accountButton.title = identity;
+            accountButton.classList.add("account-identity");
+            label.hidden = true;
+        } else {
+            label.textContent = "Signed out";
+        }
     } catch (error) {
         label.textContent = errorMessage(error, "Account unavailable");
-        accountButton.disabled = false;
     }
+    accountButton.disabled = false;
 }
 
 async function refreshBrowserStatus() {
@@ -266,15 +291,13 @@ async function initialize() {
     accountButton.addEventListener("click", () => {
         void send("account:open", { signedIn: Boolean(account) }).catch(fail);
     });
-    enable.addEventListener("click", () => {
-        enable.disabled = true;
-        void send("tab:enable")
-            .then(() => window.close())
-            .catch(() => {
-                enable.disabled = false;
-                message("SAPO can run on ordinary webpages. Open a webpage and try again.", true);
-            });
-    });
+    quickActions.addEventListener("change", () => void updateQuickActions());
+    void send<boolean>("tab:status")
+        .catch(() => false)
+        .then((enabled) => {
+            quickActions.checked = enabled;
+            quickActions.disabled = false;
+        });
     void loadAccount();
 }
 

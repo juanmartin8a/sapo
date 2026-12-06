@@ -63,7 +63,7 @@
                         </div>
                     </div>
                     <div id="respell-fields" hidden>
-                        <label class="translate-first">
+                        <label class="switch-row translate-first">
                             Translate first
                             <input
                                 id="translate-first"
@@ -92,13 +92,23 @@
                         </div>
                     </div>
                 </section>
-                <div class="home-group">
-                    <button type="button" id="enable" class="primary">Use on this tab</button>
-                    <p class="description">
-                        Select text to highlight, translate, or respell it. Click a highlight to
-                        change its options.
+                <section class="home-group" aria-labelledby="quick-actions-title">
+                    <h2 id="quick-actions-title">Quick Actions</h2>
+                    <p class="description" id="quick-actions-description">
+                        Show Highlight, Translate, and Respell when you select text. These actions
+                        are also available from the right-click menu.
                     </p>
-                </div>
+                    <label class="switch-row">
+                        <span>Use on this tab</span>
+                        <input
+                            id="quick-actions-toggle"
+                            type="checkbox"
+                            role="switch"
+                            aria-describedby="quick-actions-description"
+                            disabled
+                        />
+                    </label>
+                </section>
             </section>
             <section id="settings" aria-labelledby="settings-title" hidden>
                 <h1 id="settings-title">Settings</h1>

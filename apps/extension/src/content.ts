@@ -233,6 +233,7 @@ function start() {
     document.documentElement.append(host);
 
     let active: { passage: Passage; anchor: HTMLElement } | undefined;
+    let quickActionsEnabled = false;
     let selected: Candidate | undefined;
     let pressedSelection: { candidate: Candidate; x: number; y: number } | undefined;
     let selectionPointer: number | undefined;
@@ -517,6 +518,7 @@ function start() {
     }
 
     function showSelectionActions() {
+        if (!quickActionsEnabled) return;
         const candidate = readCandidate();
         if (!candidate) {
             if (selected && !root.activeElement) close();
@@ -545,7 +547,7 @@ function start() {
 
     function scheduleSelectionActions() {
         clearTimeout(selectionTimer);
-        if (selectionPointer === undefined && !shiftHeld) {
+        if (quickActionsEnabled && selectionPointer === undefined && !shiftHeld) {
             selectionTimer = setTimeout(showSelectionActions, 150);
         }
     }
@@ -783,7 +785,12 @@ function start() {
                 // Chrome can collapse a selection after dispatching the click.
                 const { range, snapshot } = pressed.candidate;
                 setTimeout(() => {
-                    if (selectionPointer !== undefined || range.toString() !== snapshot) return;
+                    if (
+                        !quickActionsEnabled ||
+                        selectionPointer !== undefined ||
+                        range.toString() !== snapshot
+                    )
+                        return;
                     const selection = window.getSelection();
                     if (selection?.isCollapsed) {
                         selection.removeAllRanges();
@@ -803,7 +810,7 @@ function start() {
         (event) => {
             if (event.target === host) return;
             pressedSelection = undefined;
-            if (event.isTrusted && event.isPrimary && event.button === 0) {
+            if (quickActionsEnabled && event.isTrusted && event.isPrimary && event.button === 0) {
                 selectionPointer = event.pointerId;
                 clearTimeout(selectionTimer);
                 const candidate = !event.shiftKey && readCandidate();
@@ -865,9 +872,19 @@ function start() {
             const candidate = readCandidate();
             if (candidate) applySelection(candidate, message.action);
             respond(true);
-        } else if (message?.type === "selection:enable") {
-            showSelectionActions();
+        } else if (message?.type === "selection:set-quick-actions") {
+            quickActionsEnabled = message.enabled;
+            if (quickActionsEnabled) {
+                showSelectionActions();
+            } else {
+                pressedSelection = undefined;
+                selectionPointer = undefined;
+                clearTimeout(selectionTimer);
+                if (selected) close();
+            }
             respond(true);
+        } else if (message?.type === "selection:status") {
+            respond(quickActionsEnabled);
         }
     });
 }

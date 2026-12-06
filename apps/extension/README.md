@@ -14,9 +14,11 @@ It appears as **SAPO (Local)**. Reload its card after rebuilding.
 
 ## Use SAPO on a page
 
-Open SAPO from the toolbar and choose **Use on this tab**. Select readable text
-and choose **Highlight**, **Translate**, or **Respell** from the selection popup.
-You can also find all three actions under **S A P O** in Chrome's right-click menu.
+Open SAPO from the toolbar and turn on **Use on this tab** under **Quick Actions**.
+Select readable text to open the selection popup and choose **Highlight**,
+**Translate**, or **Respell**. Turn the switch off to hide the selection popup.
+Existing highlights stay on the page. All three actions are also available under
+**S A P O** in Chrome's right-click menu when text is selected.
 The extension handles non-overlapping passages in the main document of an
 ordinary HTTP(S) page.
 

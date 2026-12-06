@@ -18,7 +18,9 @@ export const SELECTION_ACTIONS = [
 ] as const;
 export type SelectionAction = (typeof SELECTION_ACTIONS)[number][0];
 export type ContentMessage =
-    { type: "selection:enable" } | { type: "selection:apply"; action: SelectionAction };
+    | { type: "selection:status" }
+    | { type: "selection:set-quick-actions"; enabled: boolean }
+    | { type: "selection:apply"; action: SelectionAction };
 
 export type TransformMessage =
     | {
