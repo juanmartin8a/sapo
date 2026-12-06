@@ -191,9 +191,13 @@ button.primary:hover:not(:disabled) {
 #account-button.account-identity {
     font-weight: 400;
 }
-#account-button.account-identity:hover {
-    text-decoration-line: underline;
-    text-underline-offset: 3px;
+#account-button.account-identity:hover:not(:disabled) {
+    opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #account-button.account-identity {
+        transition: opacity 150ms;
+    }
 }
 .fieldset {
     border: 0;
