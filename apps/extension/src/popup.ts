@@ -1,6 +1,6 @@
 import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
 import { listServerModels } from "@sapo/browser-ai/server";
-import { errorMessage, type Account, type BrowserModelState } from "./messages";
+import { errorMessage, type Account, type BrowserModelState, type Operation } from "./messages";
 import {
     cloudConfigured,
     getPreferences,
@@ -16,6 +16,8 @@ import { element, options, savePreferences, send, setTheme } from "./ui";
 const online = element<HTMLButtonElement>("online");
 const local = element<HTMLButtonElement>("local");
 const providerDescription = element("provider-description");
+const translateDefaults = element<HTMLButtonElement>("translate-defaults");
+const respellDefaults = element<HTMLButtonElement>("respell-defaults");
 const target = element<HTMLSelectElement>("target");
 const respell = element<HTMLSelectElement>("respell");
 const respellTarget = element<HTMLSelectElement>("respell-target");
@@ -92,6 +94,14 @@ function renderAppearance(theme: Preferences["theme"]) {
     for (const button of appearance) {
         button.setAttribute("aria-pressed", String(button.dataset.theme === theme));
     }
+}
+
+function selectDefaults(operation: Operation) {
+    const translating = operation === "translate";
+    translateDefaults.setAttribute("aria-pressed", String(translating));
+    respellDefaults.setAttribute("aria-pressed", String(!translating));
+    element("translate-fields").hidden = !translating;
+    element("respell-fields").hidden = translating;
 }
 
 function renderRespellDefaults(translateThenRespell: boolean) {
@@ -202,6 +212,8 @@ async function initialize() {
         if (preferences.local.source === "server" && !preferences.local.serverModel)
             selectSettings(true);
     });
+    translateDefaults.addEventListener("click", () => selectDefaults("translate"));
+    respellDefaults.addEventListener("click", () => selectDefaults("respell"));
     target.addEventListener("change", () => change({ targetLanguage: target.value }));
     respell.addEventListener("change", () => change({ respellLanguage: respell.value }));
     respellTarget.addEventListener("change", () =>

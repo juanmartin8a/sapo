@@ -31,21 +31,38 @@
                     </div>
                     <p class="description" id="provider-description"></p>
                 </div>
-                <div class="language-fields">
-                    <section class="default-operation" aria-labelledby="translate-title">
-                        <h2 id="translate-title">Defaults · Translate</h2>
+                <section class="language-fields" aria-labelledby="defaults-title">
+                    <h2 id="defaults-title">Defaults</h2>
+                    <div class="mode-switch" role="group" aria-label="Default operation">
+                        <button
+                            id="translate-defaults"
+                            type="button"
+                            aria-pressed="true"
+                            aria-controls="translate-fields"
+                        >
+                            Translate
+                        </button>
+                        <button
+                            id="respell-defaults"
+                            type="button"
+                            aria-pressed="false"
+                            aria-controls="respell-fields"
+                        >
+                            Respell
+                        </button>
+                    </div>
+                    <div id="translate-fields">
                         <div class="row">
                             <span class="field-label" id="target-label">Target:</span>
                             <span class="language-control">
                                 <select
                                     id="target"
-                                    aria-labelledby="translate-title target-label"
+                                    aria-labelledby="translate-defaults target-label"
                                 ></select>
                             </span>
                         </div>
-                    </section>
-                    <section class="default-operation" aria-labelledby="respell-title">
-                        <h2 id="respell-title">Defaults · Respell</h2>
+                    </div>
+                    <div id="respell-fields" hidden>
                         <label class="translate-first">
                             Translate first
                             <input
@@ -60,7 +77,7 @@
                             <span class="language-control">
                                 <select
                                     id="respell-target"
-                                    aria-labelledby="respell-title respell-target-label"
+                                    aria-labelledby="respell-defaults respell-target-label"
                                 ></select>
                             </span>
                         </div>
@@ -69,12 +86,12 @@
                             <span class="language-control">
                                 <select
                                     id="respell"
-                                    aria-labelledby="respell-title respell-label"
+                                    aria-labelledby="respell-defaults respell-label"
                                 ></select>
                             </span>
                         </div>
-                    </section>
-                </div>
+                    </div>
+                </section>
                 <div class="home-group">
                     <button type="button" id="enable" class="primary">Use on this tab</button>
                     <p class="description">

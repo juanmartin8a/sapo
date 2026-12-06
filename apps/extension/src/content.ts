@@ -146,10 +146,10 @@ function start() {
             .modes button { padding-inline: 4px; }
         }
         .languages { display: grid; margin: var(--section-spacing) 8px 0; }
-        .languages > :first-child { padding-block-start: 0; }
         .language {
             display: flex; align-items: center; gap: 6px; padding: 3px 0; color: var(--muted);
         }
+        .language:first-child { padding-block-start: 0; }
         .language-control {
             position: relative; display: inline-flex; min-width: 0; max-width: 100%;
         }
@@ -171,7 +171,8 @@ function start() {
         }
         .toggle {
             display: flex; align-items: center; justify-content: space-between;
-            gap: 12px; min-height: 23px; padding-block-end: 8px; cursor: pointer;
+            /* Center the label at the same height as the 34px Translate selector. */
+            gap: 12px; min-height: 23px; padding-block: 5.5px 8px; cursor: pointer;
         }
         .toggle input {
             appearance: none; position: relative; margin: 0;

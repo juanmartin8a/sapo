@@ -20,8 +20,9 @@ You can also find all three actions under **S A P O** in Chrome's right-click me
 The extension handles non-overlapping passages in the main document of an
 ordinary HTTP(S) page.
 
-**Translate** and **Respell** run using the toolbar's **Defaults**. In the
-Respell defaults, turn on **Translate first** to choose a translation target
+**Translate** and **Respell** run using the toolbar's **Defaults**. Use the
+toggle under **Defaults** to switch between the two sets of options. In
+**Respell**, turn on **Translate first** to choose a translation target
 and the language for the respelling. Click or tap a highlight, or focus it and
 press Enter, to change its options and use the arrow to run the operation again.
 Those changes apply to that highlight. SAPO reuses completed results when
