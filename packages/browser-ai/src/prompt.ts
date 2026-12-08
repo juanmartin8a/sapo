@@ -4,7 +4,7 @@ import type { TranslationRequest } from "@sapo/client-core/translation-request";
 export interface LocalPrompt {
     instructions: string;
     input: string;
-    direct?: boolean;
+    temperature?: number;
 }
 
 const supportedLanguages = Object.values(languages);
@@ -33,7 +33,7 @@ export function localTranslationPrompt(
                   ].join("\n")
                 : "Return only the translation. Do not add explanations, labels, quotes, or markdown fences.",
         ].join("\n"),
-        direct: request.operation === "respell",
+        temperature: request.operation === "respell" ? 0 : undefined,
     };
 }
 
@@ -103,7 +103,7 @@ export function localRespellPrompt(
         ) ?? examples.find(({ target }) => target === targetLanguage);
     return {
         input,
-        direct: true,
+        temperature: 0,
         instructions: [
             `Write a pronunciation guide so a native reader of ${targetLanguage} can say the user’s original words aloud with approximately their original sounds.`,
             inputLanguage === AUTO_DETECT_LANGUAGE_LABEL
