@@ -203,6 +203,8 @@ test("server translation uses stateless Responses directly with optional auth", 
             assert.equal(payload.input, "Hello");
             assert.equal(payload.store, false);
             assert.equal(payload.stream, true);
+            assert.deepEqual(payload.reasoning, { effort: "none" });
+            assert.equal(payload.temperature, undefined);
             assert.match(payload.instructions, /Spanish/);
             assert.equal(payload.previous_response_id, undefined);
             return new Response(

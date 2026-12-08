@@ -214,7 +214,7 @@ export async function readResponseStream(
 export async function generateOnServer(
     connection: ServerConnection,
     model: string,
-    { instructions, input, direct }: LocalPrompt,
+    { instructions, input, temperature }: LocalPrompt,
     signal: AbortSignal,
     onText?: (text: string) => void,
 ) {
@@ -227,7 +227,8 @@ export async function generateOnServer(
             model: modelId,
             instructions,
             input,
-            ...(direct ? { temperature: 0, reasoning: { effort: "none" } } : {}),
+            temperature,
+            reasoning: { effort: "none" },
             stream: true,
             store: false,
             max_output_tokens: LOCAL_OUTPUT_TOKENS,

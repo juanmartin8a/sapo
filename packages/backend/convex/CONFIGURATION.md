@@ -14,6 +14,11 @@ concrete operational need; do not move every constant into a shared file.
 | `REVENUECAT_RECONCILIATION_BATCH_LIMIT` | 10 | Integers 1–50 | Maximum due subscription states selected per reconciliation run. |
 | `EMAIL_TEST_MODE` | false | `true` or `false` | Explicitly enable Resend test mode for development. Omission preserves live sending. |
 
+`SAPO_EXTENSION_ORIGINS` optionally lists exact Chrome extension origins for
+the authenticated translation and respelling endpoints. Separate multiple
+origins with commas. Use `chrome-extension://` followed by the ID shown in
+`chrome://extensions`. Keep this list separate from the website's `CLIENT_ORIGIN`.
+
 Defaults apply when variables are absent. Invalid supplied values throw a named
 configuration error; they are not silently clamped or replaced. The one-day
 freshness ceiling bounds staleness; batch ceilings preserve the previous limits.
