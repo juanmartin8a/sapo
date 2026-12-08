@@ -175,3 +175,78 @@ test("browser respelling keeps source text in the user role and streams only ans
         await model.unload();
     }
 });
+
+test("stopping during browser output callback immediately halts further chunks", async (context) => {
+    const controller = new AbortController();
+    let chunksDelivered = 0;
+    context.mock.method(
+        FakeWllama.prototype,
+        "createChatCompletion",
+        async (args: {
+            onData: (chunk: {
+                choices: Array<{ delta: { content?: string }; finish_reason?: string }>;
+            }) => void;
+        }) => {
+            chunksDelivered++;
+            args.onData({ choices: [{ delta: { content: "Hola " } }] });
+            chunksDelivered++;
+            args.onData({ choices: [{ delta: { content: "mundo" }, finish_reason: "stop" }] });
+        },
+    );
+    const model = createBrowserModel();
+    await model.load(files, "cpu", new AbortController().signal);
+    try {
+        const chunks: string[] = [];
+        await assert.rejects(
+            model.generate(prompt, controller.signal, (text) => {
+                chunks.push(text);
+                controller.abort();
+            }),
+            { name: "AbortError" },
+        );
+        assert.deepEqual(chunks, ["Hola "]);
+        assert.equal(chunksDelivered, 1);
+    } finally {
+        await model.unload();
+    }
+});
+
+for (const operation of ["unload", "replace"] as const) {
+    test(`${operation} reports a browser model shutdown failure`, async (context) => {
+        const model = createBrowserModel();
+        const signal = new AbortController().signal;
+        await model.load(files, "cpu", signal);
+        const instances = FakeWllama.instances.length;
+        const shutdownError = new Error("worker shutdown failed");
+        context.mock.method(FakeWllama.prototype, "exit", async () => {
+            throw shutdownError;
+        });
+
+        await assert.rejects(
+            operation === "unload" ? model.unload() : model.load(files, "cpu", signal),
+            (error) => error === shutdownError,
+        );
+        assert.equal(FakeWllama.instances.length, instances);
+        assert.equal(model.isLoaded(), false);
+    });
+}
+
+test("a failing exit during worker recovery clears the loaded model and reports the crash", async (context) => {
+    context.mock.method(FakeWllama.prototype, "exit", async () => {
+        throw new Error("worker already dead");
+    });
+    context.mock.method(FakeWllama.prototype, "createChatCompletion", async () => {
+        throw new FakeWllamaRuntimeError("(ABORT)");
+    });
+    const model = createBrowserModel();
+    await model.load(files, "cpu", new AbortController().signal);
+    await assert.rejects(
+        model.generate(prompt, new AbortController().signal, () => {}),
+        /worker stopped/,
+    );
+    assert.equal(model.isLoaded(), false);
+    context.mock.restoreAll();
+    await model.load(files, "cpu", new AbortController().signal);
+    assert.equal(model.isLoaded(), true);
+    await model.unload();
+});

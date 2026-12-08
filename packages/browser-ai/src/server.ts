@@ -103,6 +103,7 @@ export async function readResponseStream(
     };
     signal.addEventListener("abort", cancel, { once: true });
     const appendText = (text: string) => {
+        if (!text) return;
         output += text;
         onText?.(text);
         signal.throwIfAborted();
@@ -217,12 +218,13 @@ export async function generateOnServer(
     signal: AbortSignal,
     onText?: (text: string) => void,
 ) {
-    if (!model.trim()) throw new Error("Select a local model or enter its model ID in Settings.");
+    const modelId = model.trim();
+    if (!modelId) throw new Error("Select a local model or enter its model ID in Settings.");
     const deadline = AbortSignal.timeout(10 * 60_000);
     const combined = AbortSignal.any([signal, deadline]);
     try {
         const response = await serverFetch(connection, "responses", combined, {
-            model,
+            model: modelId,
             instructions,
             input,
             ...(direct ? { temperature: 0, reasoning: { effort: "none" } } : {}),

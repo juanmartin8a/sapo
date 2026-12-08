@@ -58,19 +58,21 @@ test("local preferences validate values and strip tokens, files, and text", () =
 });
 
 test("Responses SSE survives split Unicode/CRLF and excludes reasoning", async () => {
-    let output = "";
+    const chunks: string[] = [];
     await readResponseStream(
         body(
             ": heartbeat\r\n\r\n" +
                 event("response.reasoning_text.delta", { delta: "private reasoning" }) +
+                event("response.output_text.delta", { delta: "" }) +
                 event("response.output_text.delta", { delta: "¡Hola 🐸!" }) +
-                completed,
+                completed +
+                "data: {trailing",
             1,
         ),
-        (text) => (output += text),
+        (text) => chunks.push(text),
         new AbortController().signal,
     );
-    assert.equal(output, "¡Hola 🐸!");
+    assert.deepEqual(chunks, ["¡Hola 🐸!"]);
 });
 
 test("Responses terminal-only text is supported without duplicating streamed text", async () => {
@@ -329,10 +331,40 @@ for (const [inputLanguage, respellLanguage, expectedLanguage] of [
     });
 }
 
-test("local combined mode rejects incomplete or unsupported source detection before showing a preview", async () => {
+test("local combined mode accepts fenced JSON and rejects invalid or unsupported source detection before showing a preview", async () => {
+    const tokens: [type: string, value: string | undefined][] = [];
+    await runLocalTransformation(
+        {
+            ...request,
+            operation: "respell",
+            input: "Bonjour !",
+            inputLanguage: "Auto-detect",
+            translateThenRespell: true,
+        },
+        async (_prompt, _signal, onText) => {
+            if (!onText) {
+                return '```json\n{"translation":"¡Hola!","detectedSourceLanguage":"French"}\n```';
+            }
+            onText("Ola!");
+            return "Ola!";
+        },
+        new AbortController().signal,
+        (token) => tokens.push([token.type, token.value]),
+    );
+    assert.deepEqual(tokens, [
+        ["translation_preview", "¡Hola!"],
+        ["respell_text", "Ola!"],
+    ]);
+
     for (const [output, error] of [
         ['{"translation":"Hola"', /invalid translation/],
         ['{"translation":"   ","detectedSourceLanguage":"English"}', /invalid translation/],
+        ['{"translation":"Hola","detectedSourceLanguage":123}', /invalid translation/],
+        ['{"translation":"Hola","detectedSourceLanguage":["English"]}', /invalid translation/],
+        [
+            'Here is the JSON:\n```json\n{"translation":"Hola","detectedSourceLanguage":"English"}\n```',
+            /invalid translation/,
+        ],
         ['{"translation":"Hola","detectedSourceLanguage":null}', /determine the source language/],
         [
             '{"translation":"Hola","detectedSourceLanguage":"Swedish"}',

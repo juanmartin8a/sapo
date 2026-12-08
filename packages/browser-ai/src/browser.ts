@@ -61,10 +61,12 @@ export function createBrowserModel(
                         log() {},
                         warn() {},
                         error(value: unknown) {
-                            if (value instanceof Error || value instanceof ErrorEvent) {
+                            const isErrorEvent =
+                                typeof ErrorEvent !== "undefined" && value instanceof ErrorEvent;
+                            if (value instanceof Error || isErrorEvent) {
                                 failure.abort(
                                     new Error(WORKER_STOPPED_MESSAGE, {
-                                        cause: value instanceof ErrorEvent ? value.error : value,
+                                        cause: isErrorEvent ? value.error : value,
                                     }),
                                 );
                             }
@@ -146,6 +148,7 @@ export function createBrowserModel(
                             if (choice.delta.content) {
                                 output += choice.delta.content;
                                 onText?.(choice.delta.content);
+                                combined.throwIfAborted();
                             }
                         },
                     }),
@@ -159,7 +162,8 @@ export function createBrowserModel(
             } catch (error) {
                 if (error instanceof WllamaRuntimeError)
                     failure.abort(new Error(WORKER_STOPPED_MESSAGE, { cause: error }));
-                if (failure.signal.aborted || deadline.aborted) await release();
+                if (failure.signal.aborted || deadline.aborted)
+                    await release().catch(() => undefined);
                 signal.throwIfAborted();
                 if (deadline.aborted)
                     throw new Error(
