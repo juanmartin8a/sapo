@@ -224,7 +224,6 @@ function start() {
         .actions + .message { margin-top: var(--section-spacing); padding-top: 0; }
         .languages + .message:not([data-error]) { border-top: 1px solid var(--line); }
         .message[data-error] { color: light-dark(#b22c2c, #ffabab); }
-        .message:empty { display: none; }
         .translation-preview { margin: 6px 8px 0; border-top: 1px solid var(--line); padding-top: 6px; }
         .translation-preview p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
     `);
@@ -467,17 +466,16 @@ function start() {
                     : passage.results.get(resultKey(operation, defaults))?.preview,
             );
         }
+        const text = working
+            ? (combined ? "Translating and respelling…" : undefined)
+            : (passage.error ?? (passage.loadingDefaults ? "Loading languages…" : undefined));
+        if (!text) return;
+
         const message = document.createElement("div");
         message.className = "message";
         message.setAttribute("role", "status");
         message.toggleAttribute("data-error", Boolean(passage.error));
-        message.textContent = working
-            ? operation === "translate"
-                ? "Translating…"
-                : combined
-                  ? "Translating and respelling…"
-                  : "Respelling…"
-            : (passage.error ?? (passage.loadingDefaults ? "Loading languages…" : ""));
+        message.textContent = text;
         menu.append(message);
     }
 
