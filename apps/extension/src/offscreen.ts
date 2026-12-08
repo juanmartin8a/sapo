@@ -21,11 +21,6 @@ function update(next: BrowserModelState) {
     channel.postMessage({ type: "state", state });
 }
 
-function cancel() {
-    loading?.abort();
-    cancelRequests();
-}
-
 function cancelRequests() {
     for (const request of requests.values())
         request.abort(new Error("The browser model changed. Try again."));
@@ -44,7 +39,7 @@ async function load(input: File[], acceleration: "auto" | "cpu") {
         cancelRequests();
         await model.load(files, acceleration, controller.signal);
         controller.signal.throwIfAborted();
-        update({ status: "ready", label });
+        update({ status: "ready", label, instanceId: crypto.randomUUID(), acceleration });
     } catch (error) {
         if (!controller.signal.aborted) {
             const message = errorMessage(error, "Couldn’t load the browser model.");
@@ -75,7 +70,11 @@ async function transform(id: string, request: TranslationRequest): Promise<Trans
         return { type: "complete", ...result };
     } finally {
         requests.delete(id);
-        if (state === current && !model.isLoaded()) {
+        if (
+            state.status === "ready" &&
+            state.instanceId === current.instanceId &&
+            !model.isLoaded()
+        ) {
             update({
                 status: "error",
                 label: current.label,
@@ -87,9 +86,10 @@ async function transform(id: string, request: TranslationRequest): Promise<Trans
 
 channel.addEventListener("message", (event) => {
     const message = event.data;
-    if (message?.type === "state:get") channel.postMessage({ type: "state", state });
     if (message?.type === "unload") {
-        cancel();
+        loading?.abort();
+        loading = undefined;
+        cancelRequests();
         update(EMPTY_MODEL);
         void model.unload().catch(() => undefined);
     }

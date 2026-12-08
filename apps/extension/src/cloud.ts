@@ -1,11 +1,8 @@
 import { decodeJwt } from "jose";
-import {
-    runTranslationStream,
-    type TranslationStreamToken,
-} from "@sapo/client-core/translation-stream";
+import { runTranslationStream } from "@sapo/client-core/translation-stream";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { cloudConfigured, convexSite, website } from "./settings";
-import type { Account } from "./messages";
+import type { Account, TransformOutput } from "./messages";
 
 type WebsiteSession = { user: { id: string; name?: string; email?: string } };
 
@@ -37,9 +34,10 @@ export async function getAccount(): Promise<Account | null> {
 export async function transformOnline(
     request: TranslationRequest,
     controller: AbortController,
-    onToken?: (token: TranslationStreamToken) => void,
-) {
+    onPreview?: (value: string) => void,
+): Promise<TransformOutput> {
     let output = "";
+    let preview = "";
     let streamError = "";
     let done = false;
     const signal = controller.signal;
@@ -53,9 +51,17 @@ export async function transformOnline(
         {
             isActive: () => !signal.aborted,
             onToken: (token) => {
-                onToken?.(token);
-                if (token.type !== "translation_preview") {
-                    output += token.type === "word" ? (token.output ?? "") : (token.value ?? "");
+                if (token.type === "translation_preview" && token.value) {
+                    preview += token.value;
+                    onPreview?.(token.value);
+                } else if (token.type === "word") {
+                    output += token.output ?? "";
+                } else if (
+                    token.type === "translate" ||
+                    token.type === "whitespace" ||
+                    token.type === "punctuation"
+                ) {
+                    output += token.value ?? "";
                 }
                 return "continue";
             },
@@ -81,14 +87,15 @@ export async function transformOnline(
             },
         },
     );
+    if (result.type === "timeout") throw new Error("SAPO timed out. Try the selection again.");
+    signal.throwIfAborted();
     if (streamError) throw new Error(streamError);
     if (result.type === "auth-error" || (result.type === "http-error" && result.status === 401)) {
         throw new Error("Sign in from the SAPO toolbar popup to use Online.");
     }
     if (result.type === "http-error") throw new Error(result.message);
-    if (result.type === "timeout") throw new Error("SAPO timed out. Try the selection again.");
     if (!done || !output.trim()) {
         throw new Error("SAPO couldn’t finish the request. Try again.");
     }
-    return output;
+    return { output, ...(preview && { preview }) };
 }

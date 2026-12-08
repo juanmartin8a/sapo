@@ -20,6 +20,10 @@ function stream(data: string) {
     return new Response(data, { headers: { "Content-Type": "text/event-stream" } });
 }
 
+function respellStream(tokens: object[]) {
+    return new Response(tokens.map((token) => JSON.stringify(token)).join("\n") + "\n<end:)>\n");
+}
+
 const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -42,16 +46,19 @@ const server = Bun.serve({
                 if (payload.translateThenRespell) {
                     expect(JSON.parse(payload.input).target_language).toBe("French");
                     expect(payload.respellLanguage).toBe("English");
-                    return stream(
-                        'event: token\ndata: {"type":"translation_preview","value":"Bonjour"}\n\n' +
-                            'event: token\ndata: {"type":"respell_start"}\n\n' +
-                            'event: token\ndata: {"type":"word","output":"Bohn-zhoor"}\n\n' +
-                            "event: done\ndata: <end:)>\n\n",
-                    );
+                    return respellStream([
+                        { type: "translation_preview", value: "Bon" },
+                        { type: "translation_preview", value: "jour" },
+                        { type: "respell_start", value: "Starting" },
+                        { type: "word", output: "Bohn-zhoor" },
+                    ]);
                 }
-                return stream(
-                    'event: token\ndata: {"type":"word","output":"Gud mórning"}\n\nevent: done\ndata: <end:)>\n\n',
-                );
+                return respellStream([
+                    { type: "word", output: "Gud" },
+                    { type: "whitespace", value: " " },
+                    { type: "word", output: "mórning" },
+                    { type: "punctuation", value: "!" },
+                ]);
             }
             default:
                 return new Response(null, { status: 404 });
@@ -68,15 +75,15 @@ const { transformOnline } = await import("../src/cloud");
 afterAll(() => server.stop(true));
 
 test("online translation accepts the shared client's completion marker", async () => {
-    expect(await transformOnline(request, new AbortController())).toBe("Buenos días");
+    expect(await transformOnline(request, new AbortController())).toEqual({ output: "Buenos días" });
 });
 
-test("online respelling assembles the pronunciation output", async () => {
+test("online respelling assembles words, whitespace, and punctuation", async () => {
     const result = await transformOnline(
         { ...request, operation: "respell" },
         new AbortController(),
     );
-    expect(result).toBe("Gud mórning");
+    expect(result).toEqual({ output: "Gud mórning!" });
 });
 
 test("Translate first sends both languages and keeps only the pronunciation", async () => {
@@ -90,16 +97,31 @@ test("Translate first sends both languages and keeps only the pronunciation", as
             translateThenRespell: true,
         },
         new AbortController(),
-        (token) => {
-            if (token.type === "translation_preview" && token.value) preview.push(token.value);
-        },
+        (value) => preview.push(value),
     );
-    expect(result).toBe("Bohn-zhoor");
-    expect(preview).toEqual(["Bonjour"]);
+    expect(result).toEqual({ output: "Bohn-zhoor", preview: "Bonjour" });
+    expect(preview).toEqual(["Bon", "jour"]);
 });
 
 test("a partial stream with no completion marker cannot become an edit", async () => {
     await expect(
         transformOnline({ ...request, input: "incomplete" }, new AbortController()),
     ).rejects.toThrow("couldn’t finish");
+});
+
+test("cancelling an online request at the preview preserves the cancellation reason", async () => {
+    const controller = new AbortController();
+    await expect(
+        transformOnline(
+            {
+                ...request,
+                operation: "respell",
+                targetLanguage: "French",
+                respellLanguage: "English",
+                translateThenRespell: true,
+            },
+            controller,
+            () => controller.abort(new Error("Provider changed")),
+        ),
+    ).rejects.toThrow("Provider changed");
 });

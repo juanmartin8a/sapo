@@ -247,6 +247,7 @@ function start() {
     let provider: string | undefined;
     let contextRequest = 0;
     let contextReady: Promise<void> | undefined;
+    let previewFramePending = false;
 
     function refreshContext() {
         const request = ++contextRequest;
@@ -364,10 +365,7 @@ function start() {
             "",
             () => {
                 if (working) {
-                    if (stoppable) {
-                        passage.port?.disconnect();
-                        finish(passage);
-                    }
+                    if (stoppable) finish(passage);
                 } else if (mode !== "original") {
                     operate(passage, mode);
                 }
@@ -489,6 +487,19 @@ function start() {
         preview.hidden = !text;
         const output = preview.querySelector("p");
         if (output) output.textContent = text ?? "";
+    }
+
+    function schedulePreview() {
+        if (previewFramePending) return;
+        previewFramePending = true;
+        requestAnimationFrame(() => {
+            previewFramePending = false;
+            const passage = active?.passage;
+            if (passage?.mode === "respell" && passage.working === "respell") {
+                updatePreview(passage.preview);
+                position();
+            }
+        });
     }
 
     function readCandidate(): Candidate | undefined {
@@ -626,7 +637,7 @@ function start() {
         const result =
             mode === "original" || !passage.defaults
                 ? undefined
-                    : passage.results.get(resultKey(mode, passage.defaults))?.output;
+                : passage.results.get(resultKey(mode, passage.defaults))?.output;
         if (passage.marks.some(({ element }) => !element.isConnected)) {
             release(passage);
             if (active?.passage === passage) close();
@@ -653,10 +664,16 @@ function start() {
         }
     }
 
-    function finish(passage: Passage, error?: string) {
+    function closeRequest(passage: Passage) {
+        const { port } = passage;
+        passage.port = undefined;
         clearInterval(heartbeats.get(passage));
         heartbeats.delete(passage);
-        passage.port = undefined;
+        port?.disconnect();
+    }
+
+    function finish(passage: Passage, error?: string) {
+        closeRequest(passage);
         const modeCompleted = passage.mode === passage.working;
         passage.working = undefined;
         passage.preview = undefined;
@@ -699,13 +716,9 @@ function start() {
                 }
                 if (reply.type === "preview") {
                     passage.preview = (passage.preview ?? "") + reply.value;
-                    if (active?.passage === passage && passage.mode === operation) {
-                        updatePreview(passage.preview);
-                        position();
-                    }
+                    if (active?.passage === passage && passage.mode === operation) schedulePreview();
                     return;
                 }
-                port.disconnect();
                 if (reply.type === "error") {
                     finish(passage, reply.message);
                     return;
@@ -740,15 +753,12 @@ function start() {
             port.postMessage(message);
             if (active?.passage === passage) render();
         } catch {
-            passage.port?.disconnect();
             finish(passage, "The SAPO connection closed. Try again.");
         }
     }
 
     function release(passage: Passage) {
-        passage.port?.disconnect();
-        clearInterval(heartbeats.get(passage));
-        passage.port = undefined;
+        closeRequest(passage);
         for (const { element, original } of passage.marks) {
             const text = element.ownerDocument.createTextNode(original);
             element.replaceWith(text);

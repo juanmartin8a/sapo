@@ -29,7 +29,16 @@ const offscreenPath = "offscreen.html";
 const activeTransforms = new Map<AbortController, string>();
 const browserPreviews = new Map<string, (value: string) => void>();
 let creating: Promise<void> | undefined;
-let saving = Promise.resolve();
+let settingsQueue = Promise.resolve();
+
+function queueSettings<T>(operation: () => Promise<T>) {
+    const task = settingsQueue.then(operation);
+    settingsQueue = task.then(
+        () => undefined,
+        () => undefined,
+    );
+    return task;
+}
 
 function existingModelRuntime() {
     return chrome.runtime.getContexts({
@@ -40,11 +49,8 @@ function existingModelRuntime() {
 
 function providerIdentity(local: Preferences["local"]) {
     if (!local.enabled) return "online";
-    return JSON.stringify(
-        local.source === "server"
-            ? ["server", local.baseUrl, local.serverModel]
-            : ["browser", local.acceleration],
-    );
+    if (local.source === "browser") return "browser";
+    return JSON.stringify(["server", local.baseUrl, local.serverModel]);
 }
 
 async function selectionContext(): Promise<SelectionContext> {
@@ -54,7 +60,8 @@ async function selectionContext(): Promise<SelectionContext> {
         local.source === "browser" && (await existingModelRuntime()).length
             ? await chrome.runtime.sendMessage({ type: "engine:status" }).catch(() => undefined)
             : undefined;
-    const identity = JSON.stringify([providerIdentity(local), model?.status, model?.label]);
+    const instanceId = model?.status === "ready" ? model.instanceId : undefined;
+    const identity = JSON.stringify([providerIdentity(local), instanceId]);
     // Share an identifier for repeat matching without exposing local server settings.
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
     const provider = Array.from(new Uint8Array(digest), (byte) =>
@@ -160,7 +167,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             break;
         case "settings:save": {
             const patch = message.patch;
-            task = saving.then(async () => {
+            task = queueSettings(async () => {
                 const current = await getPreferences();
                 await chrome.storage.local.set({
                     preferences: {
@@ -178,10 +185,6 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 }
                 return next;
             });
-            saving = task.then(
-                () => undefined,
-                () => undefined,
-            );
             break;
         }
         case "tab:status":
@@ -239,8 +242,13 @@ async function transform(
     ) {
         throw new Error("Select readable text up to 10,000 characters.");
     }
-    await saving;
-    const settings = await getPreferences();
+    const signal = controller.signal;
+    const settings = await queueSettings(async () => {
+        const preferences = await getPreferences();
+        signal.throwIfAborted();
+        activeTransforms.set(controller, providerIdentity(preferences.local));
+        return preferences;
+    });
     const translateThenRespell =
         message.operation === "respell" && message.translateThenRespell === true;
     const languages = readLanguages(message.languages, settings, translateThenRespell);
@@ -255,21 +263,12 @@ async function transform(
                 : languages.targetLanguage,
         translateThenRespell,
     };
-    const signal = controller.signal;
     signal.throwIfAborted();
-    activeTransforms.set(controller, providerIdentity(settings.local));
+    onCanStop();
     if (!settings.local.enabled) {
-        if (translateThenRespell) onCanStop();
-        let preview = "";
-        const output = await transformOnline(request, controller, (token) => {
-            onCanStop();
-            if (token.type === "translation_preview" && token.value) {
-                preview += token.value;
-                onPreview(token.value);
-            }
-        });
+        const result = await transformOnline(request, controller, onPreview);
         signal.throwIfAborted();
-        return { type: "complete", output, ...(preview && { preview }) };
+        return { type: "complete", ...result };
     }
 
     if (settings.local.source === "server") {
@@ -277,8 +276,7 @@ async function transform(
         if (!serverModel) throw new Error("Select a local model in SAPO → Settings → Local AI.");
         const connection = await serverConnection(baseUrl);
         signal.throwIfAborted();
-        onCanStop();
-        const output = await transformLocal(
+        const result = await transformLocal(
             request,
             (prompt, stageSignal, onText) =>
                 generateOnServer(connection, serverModel, prompt, stageSignal, onText),
@@ -286,7 +284,7 @@ async function transform(
             onPreview,
         );
         signal.throwIfAborted();
-        return { type: "complete", ...output };
+        return { type: "complete", ...result };
     }
 
     if (!(await existingModelRuntime()).length) {
@@ -300,7 +298,6 @@ async function transform(
     signal.addEventListener("abort", cancel, { once: true });
     browserPreviews.set(id, onPreview);
     try {
-        onCanStop();
         const response: TransformResult | undefined = await chrome.runtime.sendMessage({
             type: "engine:transform",
             request,
@@ -326,7 +323,6 @@ chrome.runtime.onConnect.addListener((port) => {
     const controller = new AbortController();
     let disconnected = false;
     let started = false;
-    let stoppable = false;
     const post = (reply: TransformReply) => {
         if (!disconnected) port.postMessage(reply);
     };
@@ -340,23 +336,14 @@ chrome.runtime.onConnect.addListener((port) => {
         void transform(
             message,
             controller,
-            () => {
-                if (stoppable) return;
-                stoppable = true;
-                post({ type: "stoppable" });
-            },
+            () => post({ type: "stoppable" }),
             (value) => {
                 if (!controller.signal.aborted) post({ type: "preview", value });
             },
         )
             .catch((error: unknown): TransformResult => ({
                 type: "error",
-                message: errorMessage(
-                    controller.signal.reason instanceof DOMException
-                        ? error
-                        : (controller.signal.reason ?? error),
-                    "SAPO couldn’t finish the request.",
-                ),
+                message: errorMessage(error, "SAPO couldn’t finish the request."),
             }))
             .then(post)
             .finally(() => activeTransforms.delete(controller))

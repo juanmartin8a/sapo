@@ -39,10 +39,6 @@ function render(next: BrowserModelState) {
 
 channel.addEventListener("message", (event) => {
     if (event.data?.type === "state") render(event.data.state);
-    if (event.data?.type === "file:error") {
-        render(state.status === "loading" ? EMPTY_MODEL : state);
-        fail(new Error(event.data.message));
-    }
 });
 
 async function initialize() {
@@ -52,6 +48,7 @@ async function initialize() {
     acceleration.value = preferences.local.acceleration;
     await send("model:open");
     render(await send<BrowserModelState>("model:status"));
+    if (state.status === "ready") acceleration.value = state.acceleration;
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         const selected = Array.from(files.files ?? []);
@@ -62,11 +59,12 @@ async function initialize() {
     });
     unload.addEventListener("click", () => channel.postMessage({ type: "unload" }));
     use.addEventListener("click", () => {
+        if (state.status !== "ready") return;
         void savePreferences({
             local: {
                 enabled: true,
                 source: "browser",
-                acceleration: acceleration.value === "cpu" ? "cpu" : "auto",
+                acceleration: state.acceleration,
             },
         })
             .then(() => message("Browser model selected."))

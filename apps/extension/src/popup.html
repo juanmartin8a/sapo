@@ -69,7 +69,7 @@
                                 id="translate-first"
                                 type="checkbox"
                                 role="switch"
-                                aria-controls="respell-target-row"
+                                aria-controls="respell-row respell-target-row combined-respell-row"
                             />
                         </label>
                         <div class="row" id="respell-target-row" hidden>
@@ -81,12 +81,21 @@
                                 ></select>
                             </span>
                         </div>
-                        <div class="row">
+                        <div class="row" id="respell-row">
                             <span class="field-label" id="respell-label">Target:</span>
                             <span class="language-control">
                                 <select
                                     id="respell"
                                     aria-labelledby="respell-defaults respell-label"
+                                ></select>
+                            </span>
+                        </div>
+                        <div class="row" id="combined-respell-row" hidden>
+                            <span class="field-label" id="combined-respell-label">Respell:</span>
+                            <span class="language-control">
+                                <select
+                                    id="combined-respell"
+                                    aria-labelledby="respell-defaults combined-respell-label"
                                 ></select>
                             </span>
                         </div>

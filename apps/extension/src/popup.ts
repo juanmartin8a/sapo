@@ -22,6 +22,7 @@ const translateDefaults = element<HTMLButtonElement>("translate-defaults");
 const respellDefaults = element<HTMLButtonElement>("respell-defaults");
 const target = element<HTMLSelectElement>("target");
 const respell = element<HTMLSelectElement>("respell");
+const combinedRespell = element<HTMLSelectElement>("combined-respell");
 const respellTarget = element<HTMLSelectElement>("respell-target");
 const translateFirst = element<HTMLInputElement>("translate-first");
 const appearance = element("appearance").querySelectorAll<HTMLButtonElement>("[data-theme]");
@@ -97,9 +98,10 @@ async function refreshBrowserStatus() {
     try {
         const state = await send<BrowserModelState>("model:status");
         label.textContent =
-            state.status === "ready" || state.status === "loading"
+            state.error ??
+            (state.status === "ready" || state.status === "loading"
                 ? state.label
-                : (state.error ?? "No GGUF model loaded.");
+                : "No GGUF model loaded.");
     } catch (error) {
         label.textContent = errorMessage(error, "Browser model unavailable.");
     }
@@ -134,12 +136,9 @@ function selectDefaults(operation: Operation) {
 
 function renderRespellDefaults(translateThenRespell: boolean) {
     translateFirst.checked = translateThenRespell;
+    element("respell-row").hidden = translateThenRespell;
     element("respell-target-row").hidden = !translateThenRespell;
-    element("respell-label").textContent = translateThenRespell ? "Respell:" : "Target:";
-    options(respell, translateThenRespell ? combinedRespellLanguages : outputLanguages);
-    respell.value = translateThenRespell
-        ? preferences.combinedRespellLanguage
-        : preferences.respellLanguage;
+    element("combined-respell-row").hidden = !translateThenRespell;
 }
 
 function apply(patch: Parameters<typeof savePreferences>[0]) {
@@ -228,9 +227,13 @@ async function initialize() {
     preferences = await getPreferences();
     renderAppearance(preferences.theme);
     options(target, outputLanguages);
+    options(respell, outputLanguages);
+    options(combinedRespell, combinedRespellLanguages);
     options(respellTarget, outputLanguages);
     presets.replaceChildren(...SERVER_PRESETS.map((preset) => new Option(preset.name, preset.id)));
     target.value = preferences.targetLanguage;
+    respell.value = preferences.respellLanguage;
+    combinedRespell.value = preferences.combinedRespellLanguage;
     respellTarget.value = preferences.respellTargetLanguage;
     renderRespellDefaults(preferences.translateThenRespell);
     localSource.value = preferences.local.source;
@@ -249,12 +252,9 @@ async function initialize() {
     translateDefaults.addEventListener("click", () => selectDefaults("translate"));
     respellDefaults.addEventListener("click", () => selectDefaults("respell"));
     target.addEventListener("change", () => change({ targetLanguage: target.value }));
-    respell.addEventListener("change", () =>
-        change(
-            translateFirst.checked
-                ? { combinedRespellLanguage: respell.value }
-                : { respellLanguage: respell.value },
-        ),
+    respell.addEventListener("change", () => change({ respellLanguage: respell.value }));
+    combinedRespell.addEventListener("change", () =>
+        change({ combinedRespellLanguage: combinedRespell.value }),
     );
     respellTarget.addEventListener("change", () =>
         change({ respellTargetLanguage: respellTarget.value }),

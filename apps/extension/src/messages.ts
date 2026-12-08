@@ -46,11 +46,13 @@ export interface Account {
     email: string;
 }
 
-export interface BrowserModelState {
-    status: "empty" | "loading" | "ready" | "error";
+export type BrowserModelState = {
     label: string;
     error?: string;
-}
+} & (
+    | { status: "empty" | "loading" | "error" }
+    | { status: "ready"; instanceId: string; acceleration: "auto" | "cpu" }
+);
 
 export const EMPTY_MODEL: BrowserModelState = { status: "empty", label: "" };
 
