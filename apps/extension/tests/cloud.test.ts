@@ -166,6 +166,33 @@ test("cancelling an online request at the preview preserves the cancellation rea
     ).rejects.toThrow("Provider changed");
 });
 
+test("an internal stream deadline reports a timeout without aborting the caller controller", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalSetTimeout = globalThis.setTimeout;
+    let triggerResponseTimeout: (() => void) | undefined;
+    globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+        if (delay === 15_000) {
+            triggerResponseTimeout = () => callback(...args);
+        }
+        return originalSetTimeout(callback, delay, ...args);
+    }) as typeof setTimeout;
+    globalThis.fetch = (async () => {
+        expect(triggerResponseTimeout).toBeDefined();
+        triggerResponseTimeout?.();
+        return stream("event: token\ndata: Buenos días\n\nevent: done\ndata: <end:)>\n\n");
+    }) as unknown as typeof fetch;
+    const controller = new AbortController();
+    try {
+        await expect(transformOnline(request, controller, auth)).rejects.toThrow(
+            "SAPO timed out. Try the selection again.",
+        );
+        expect(controller.signal.aborted).toBe(false);
+    } finally {
+        globalThis.fetch = originalFetch;
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
+
 test("only confirmed, unexpired Polyglot access grants Online authorization", async () => {
     accountMode = "active";
     const previousRequests = planRequests;

@@ -309,13 +309,12 @@ async function transform(
 
     active.usingLocal = true;
     if (local.source === "server") {
-        const provider = await localProvider(local);
-        signal.throwIfAborted();
-        post({ type: "running", provider });
         const { baseUrl, serverModel } = local;
         if (!serverModel) throw new Error("Select a local model in SAPO → Settings → Local AI.");
         const connection = await serverConnection(baseUrl);
+        const provider = await localProvider(local);
         signal.throwIfAborted();
+        post({ type: "running", provider });
         const result = await transformLocal(
             request,
             (prompt, stageSignal, onText) =>

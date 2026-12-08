@@ -17,49 +17,59 @@ export async function transformOnline(
     let streamError = "";
     let done = false;
     const signal = controller.signal;
-    const result = await runTranslationStream(
-        {
-            ...request,
-            convexSiteUrl: convexSite,
-            streamId: crypto.randomUUID(),
-            abortController: controller,
-        },
-        {
-            isActive: () => !signal.aborted,
-            onToken: (token) => {
-                if (token.type === "translation_preview") {
-                    if (!token.value) return "continue";
-                    preview += token.value;
-                    onProgress?.({ type: "preview", value: token.value });
+    const streamController = new AbortController();
+    const cancel = () => streamController.abort(signal.reason);
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel, { once: true });
+    let result;
+    try {
+        result = await runTranslationStream(
+            {
+                ...request,
+                convexSiteUrl: convexSite,
+                streamId: crypto.randomUUID(),
+                abortController: streamController,
+            },
+            {
+                isActive: () => !streamController.signal.aborted,
+                onToken: (token) => {
+                    if (token.type === "translation_preview") {
+                        if (!token.value) return "continue";
+                        preview += token.value;
+                        onProgress?.({ type: "preview", value: token.value });
+                        return "continue";
+                    }
+                    const value = token.type === "word" ? token.output : token.value;
+                    if (
+                        value &&
+                        (token.type === "word" ||
+                            token.type === "translate" ||
+                            token.type === "whitespace" ||
+                            token.type === "punctuation")
+                    ) {
+                        output += value;
+                        onProgress?.({ type: "output", value });
+                    }
                     return "continue";
-                }
-                const value = token.type === "word" ? token.output : token.value;
-                if (
-                    value &&
-                    (token.type === "word" ||
-                        token.type === "translate" ||
-                        token.type === "whitespace" ||
-                        token.type === "punctuation")
-                ) {
-                    output += value;
-                    onProgress?.({ type: "output", value });
-                }
-                return "continue";
+                },
+                onDone() {
+                    done = true;
+                },
+                onStreamError: (message) => {
+                    streamError = message;
+                },
             },
-            onDone() {
-                done = true;
+            {
+                fetch: globalThis.fetch.bind(globalThis),
+                getAuthContext: async () => auth,
             },
-            onStreamError: (message) => {
-                streamError = message;
-            },
-        },
-        {
-            fetch: globalThis.fetch.bind(globalThis),
-            getAuthContext: async () => auth,
-        },
-    );
-    if (result.type === "timeout") throw new Error("SAPO timed out. Try the selection again.");
+        );
+    } finally {
+        signal.removeEventListener("abort", cancel);
+    }
     signal.throwIfAborted();
+    if (result.type === "timeout" || streamController.signal.aborted)
+        throw new Error("SAPO timed out. Try the selection again.");
     if (streamError) throw new Error(streamError);
     if (result.type === "http-error") {
         if (result.status === 401) {
