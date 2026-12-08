@@ -1,15 +1,15 @@
 import { api } from "@sapo/backend/api";
 import { ConvexHttpClient } from "convex/browser";
 import { decodeJwt } from "jose";
-import type { Account, AccountAccess } from "./messages";
+import { ACTIVATION_RECHECK_MS, type Account, type AccountAccess } from "./messages";
 import { cloudConfigured, convexOrigin, website } from "./settings";
 
 export type OnlineAuth = { token: string; userId: string };
 type AccountCheck = { access: AccountAccess; auth?: OnlineAuth };
 type Plan = { status: "free" | "activating" } | { status: "active"; expiresAtMs: number };
 
-let cachedPlan: { userId: string; plan: Plan; validUntil: number } | undefined;
-let latestAccess: AccountAccess | undefined;
+let cachedPlan: { userId: string; expiresAtMs: number; validUntil: number } | undefined;
+let localOnlyUntil: number | undefined;
 let pending: { promise: Promise<AccountCheck>; refreshPlan: boolean } | undefined;
 export const LOCAL_ONLY_ACCESS_KEY = "confirmedLocalOnly";
 
@@ -71,43 +71,30 @@ async function check(refreshPlan: boolean): Promise<AccountCheck> {
         const { userId } = session;
         account = session.account;
         if (cachedPlan?.userId !== userId) cachedPlan = undefined;
-        let plan =
-            !refreshPlan && cachedPlan && cachedPlan.validUntil > Date.now()
-                ? cachedPlan.plan
-                : undefined;
-        if (plan && plan.status !== "active") return { access: { ...plan, account } };
-
         const response = await authRequest("convex/token", signal);
         if (!response.ok) throw new Error("Couldn’t get the SAPO access token.");
         const { token } = await response.json();
         if (typeof token !== "string" || decodeJwt(token).sub !== userId)
             throw new Error("SAPO account changed during the access check.");
         const auth = { token, userId };
-        if (plan?.status !== "active" || plan.expiresAtMs <= Date.now()) {
-            plan = await verifiedPlan(auth, signal);
-            const freshUntil = Date.now() + 30_000;
-            cachedPlan = {
-                userId,
-                plan,
-                validUntil:
-                    plan.status === "active" ? Math.min(freshUntil, plan.expiresAtMs) : freshUntil,
-            };
+        if (!refreshPlan && cachedPlan && cachedPlan.validUntil > Date.now()) {
+            return { access: { status: "active", account, expiresAtMs: cachedPlan.expiresAtMs }, auth };
         }
-        if (plan.status === "active") return { access: { ...plan, account }, auth };
-        return { access: { ...plan, account } };
+        const plan = await verifiedPlan(auth, signal);
+        if (plan.status !== "active") {
+            cachedPlan = undefined;
+            return { access: { ...plan, account } };
+        }
+        cachedPlan = {
+            userId,
+            expiresAtMs: plan.expiresAtMs,
+            validUntil: Math.min(Date.now() + 30_000, plan.expiresAtMs),
+        };
+        return { access: { ...plan, account }, auth };
     } catch {
         cachedPlan = undefined;
         return { access: { status: "unavailable", account } };
     }
-}
-
-function isLocalOnly(access: AccountAccess) {
-    return (
-        access.status === "signed-out" ||
-        access.status === "free" ||
-        access.status === "activating" ||
-        (access.status === "active" && access.expiresAtMs <= Date.now())
-    );
 }
 
 export function checkAccountAccess(refreshPlan = false): Promise<AccountCheck> {
@@ -119,10 +106,14 @@ export function checkAccountAccess(refreshPlan = false): Promise<AccountCheck> {
     const freshPlan = refreshPlan || !cachedPlan || cachedPlan.validUntil <= Date.now();
     const promise = check(freshPlan)
         .then(async (result) => {
-            latestAccess = result.access;
+            const status = result.access.status;
+            localOnlyUntil =
+                status === "activating" ? Date.now() + ACTIVATION_RECHECK_MS
+                : status === "signed-out" || status === "free" ? Date.now() + 5 * 60_000
+                : 0;
             // A suspended service worker can remember Local without caching Online authorization.
             await globalThis.chrome?.storage?.session
-                .set({ [LOCAL_ONLY_ACCESS_KEY]: isLocalOnly(result.access) })
+                .set({ [LOCAL_ONLY_ACCESS_KEY]: localOnlyUntil })
                 .catch(() => undefined);
             return result;
         })
@@ -136,5 +127,11 @@ export function checkAccountAccess(refreshPlan = false): Promise<AccountCheck> {
 export function requiresLocal() {
     if (!cloudConfigured) return true;
     if (pending) return false;
-    return latestAccess && isLocalOnly(latestAccess);
+    return localOnlyUntil === undefined ? undefined : localOnlyUntil > Date.now();
+}
+
+export function forgetOnlineAccess(userId: string) {
+    if (cachedPlan?.userId !== userId) return;
+    cachedPlan = undefined;
+    void globalThis.chrome?.runtime?.sendMessage({ type: "account:recheck" }).catch(() => undefined);
 }

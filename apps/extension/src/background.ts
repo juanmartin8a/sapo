@@ -74,9 +74,10 @@ async function useLocalByDefault() {
     const inMemory = requiresLocal();
     if (inMemory !== undefined) return inMemory;
     const hint = await chrome.storage.session
-        .get<{ [LOCAL_ONLY_ACCESS_KEY]?: boolean }>(LOCAL_ONLY_ACCESS_KEY)
+        .get<{ [LOCAL_ONLY_ACCESS_KEY]?: number }>(LOCAL_ONLY_ACCESS_KEY)
         .catch(() => undefined);
-    return requiresLocal() ?? (hint?.[LOCAL_ONLY_ACCESS_KEY] === true);
+    const expiresAt = hint?.[LOCAL_ONLY_ACCESS_KEY];
+    return requiresLocal() ?? (typeof expiresAt === "number" && expiresAt > Date.now());
 }
 
 async function selectionContext(): Promise<SelectionContext> {
@@ -295,7 +296,9 @@ async function transform(
         signal.throwIfAborted();
         if (access.status === "unavailable")
             throw new Error("Couldn’t check Polyglot access. Retry or select Local in the SAPO popup.");
-        if (access.status === "active" && auth && access.expiresAtMs > Date.now()) {
+        if (access.status === "active") {
+            if (!auth || access.expiresAtMs <= Date.now())
+                throw new Error("Polyglot access changed. Try again.");
             active.usingLocal = false;
             post({ type: "running", provider: "online" });
             const result = await transformOnline(request, controller, auth, onProgress);

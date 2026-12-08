@@ -47,11 +47,10 @@ interface Passage {
     loadingDefaults?: boolean;
     port?: chrome.runtime.Port;
     working?: Operation;
-    checkingAccess?: boolean;
+    requestPhase?: "checking-access" | "running";
     preview?: string;
     streamedOutput?: string;
-    stoppable?: boolean;
-    lastRequest?: { key: string; provider: string | undefined };
+    lastRequest?: { key: string; provider: string };
     error?: string;
 }
 
@@ -349,14 +348,14 @@ function start() {
     }
 
     function submitButton(passage: Passage) {
-        const { mode, defaults, working, stoppable, lastRequest } = passage;
+        const { mode, defaults, working, requestPhase, lastRequest } = passage;
         const key = mode === "original" || !defaults ? undefined : resultKey(mode, defaults);
         const repeat =
             key !== undefined &&
             provider !== undefined &&
             lastRequest?.key === key &&
             lastRequest.provider === provider;
-        const state = working ? (stoppable ? "stop" : "loading") : repeat ? "repeat" : "next";
+        const state = working ? (requestPhase ? "stop" : "loading") : repeat ? "repeat" : "next";
         const operation =
             mode === "respell"
                 ? defaults?.translateThenRespell
@@ -368,7 +367,7 @@ function start() {
             "",
             () => {
                 if (working) {
-                    if (stoppable) finish(passage);
+                    if (requestPhase) finish(passage);
                 } else if (mode !== "original") {
                     operate(passage, mode);
                 }
@@ -471,7 +470,7 @@ function start() {
             );
         }
         const text = working
-            ? (passage.checkingAccess
+            ? (passage.requestPhase === "checking-access"
                 ? "Checking Polyglot access…"
                 : combined
                   ? "Translating and respelling…"
@@ -689,10 +688,9 @@ function start() {
         closeRequest(passage);
         const modeCompleted = passage.mode === passage.working;
         passage.working = undefined;
-        passage.checkingAccess = false;
+        passage.requestPhase = undefined;
         passage.preview = undefined;
         passage.streamedOutput = undefined;
-        passage.stoppable = false;
         if (modeCompleted) {
             passage.error = error;
             showMode(passage, passage.mode);
@@ -708,7 +706,6 @@ function start() {
         if (!defaults || passage.working) return;
         const translateThenRespell = operation === "respell" && defaults.translateThenRespell;
         const key = resultKey(operation, defaults);
-        passage.lastRequest = { key, provider };
         passage.working = operation;
         try {
             const port = chrome.runtime.connect({ name: "sapo:transform" });
@@ -725,8 +722,7 @@ function start() {
             port.onMessage.addListener((reply: TransformReply) => {
                 if (passage.port !== port) return;
                 if (reply.type === "checking-access" || reply.type === "running") {
-                    passage.checkingAccess = reply.type === "checking-access";
-                    passage.stoppable = true;
+                    passage.requestPhase = reply.type;
                     if (reply.type === "running") {
                         passage.lastRequest = { key, provider: reply.provider };
                         if (active?.passage === passage) {

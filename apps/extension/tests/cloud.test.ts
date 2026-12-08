@@ -63,6 +63,8 @@ const server = Bun.serve({
             case "/sapopinguino-translate": {
                 expect(incoming.headers.get("Authorization")).toBe(`Bearer ${token}`);
                 const { input } = JSON.parse((await incoming.json()).input);
+                if (input === "revoked")
+                    return Response.json({ error: "subscription_required" }, { status: 403 });
                 const reply = "event: token\ndata: Buenos días\n\n";
                 return stream(
                     input === "incomplete" ? reply : reply + "event: done\ndata: <end:)>\n\n",
@@ -165,14 +167,16 @@ test("cancelling an online request at the preview preserves the cancellation rea
 });
 
 test("only confirmed, unexpired Polyglot access grants Online authorization", async () => {
+    accountMode = "active";
+    const previousRequests = planRequests;
     const check = checkAccountAccess(true);
     expect(checkAccountAccess()).toBe(check);
     expect(await check).toMatchObject({ access: { status: "active" }, auth });
     expect(requiresLocal()).toBe(false);
-    expect(planRequests).toBe(1);
+    expect(planRequests).toBe(previousRequests + 1);
 
     expect(await checkAccountAccess()).toMatchObject({ access: { status: "active" } });
-    expect(planRequests).toBe(1);
+    expect(planRequests).toBe(previousRequests + 1);
 
     for (const [mode, expected] of [
         ["expired", "free"],
@@ -186,7 +190,44 @@ test("only confirmed, unexpired Polyglot access grants Online authorization", as
         expect(result.auth).toBeUndefined();
         expect(requiresLocal()).toBe(true);
     }
-    expect(planRequests).toBe(4);
+    expect(planRequests).toBe(previousRequests + 4);
+});
+
+test("an old access decision expires and a renewed plan is checked before routing", async () => {
+    const originalNow = Date.now;
+    let now = Date.now();
+    Date.now = () => now;
+    try {
+        accountMode = "free";
+        await checkAccountAccess(true);
+        expect(requiresLocal()).toBe(true);
+        now += 5 * 60_000 + 1;
+        expect(requiresLocal()).toBe(false);
+
+        accountMode = "active";
+        const before = planRequests;
+        const first = await checkAccountAccess();
+        expect(first.access.status).toBe("active");
+        if (first.access.status !== "active") throw new Error("Expected confirmed Polyglot.");
+        now = first.access.expiresAtMs + 1;
+        expect(requiresLocal()).toBe(false);
+        expect(await checkAccountAccess()).toMatchObject({ access: { status: "active" }, auth });
+        expect(planRequests).toBe(before + 2);
+    } finally {
+        Date.now = originalNow;
+    }
+});
+
+test("an Online subscription denial invalidates a cached active plan", async () => {
+    accountMode = "active";
+    await checkAccountAccess(true);
+    const before = planRequests;
+    accountMode = "free";
+    await expect(transformOnline({ ...request, input: "revoked" }, new AbortController(), auth))
+        .rejects.toThrow("require an active Polyglot subscription");
+    expect(await checkAccountAccess()).toMatchObject({ access: { status: "free" } });
+    expect(requiresLocal()).toBe(true);
+    expect(planRequests).toBe(before + 1);
 });
 
 test("a failed access check or changed account stays unverified", async () => {

@@ -1,7 +1,13 @@
 import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
 import { listServerModels } from "@sapo/browser-ai/server";
 import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/client-core/translation-stream";
-import { errorMessage, type AccountAccess, type BrowserModelState, type Operation } from "./messages";
+import {
+    ACTIVATION_RECHECK_MS,
+    errorMessage,
+    type AccountAccess,
+    type BrowserModelState,
+    type Operation,
+} from "./messages";
 import {
     cloudConfigured,
     combinedRespellLanguages,
@@ -43,7 +49,9 @@ const status = element("status");
 let preferences: Preferences;
 let access: AccountAccess | undefined;
 let accessExpiry: ReturnType<typeof setTimeout> | undefined;
+let accountRequest = 0;
 let browserModel: BrowserModelState | undefined;
+let browserStatusRequest = 0;
 
 function message(text: string, isError = false) {
     status.textContent = text;
@@ -106,39 +114,47 @@ function renderAccount() {
 }
 
 async function loadAccount() {
+    const request = ++accountRequest;
     clearTimeout(accessExpiry);
-    access = undefined;
+    if (access?.status !== "activating") access = undefined;
     renderAccount();
     if (!cloudConfigured) return;
+    let next: AccountAccess;
     try {
-        access = await send<AccountAccess>("account:get");
-        if (access.status === "active") {
-            accessExpiry = setTimeout(
-                () => void loadAccount(),
-                Math.min(Math.max(0, access.expiresAtMs - Date.now()), 2_147_483_647),
-            );
-        }
+        next = await send<AccountAccess>("account:get");
     } catch {
-        access = { status: "unavailable", account: null };
+        next = { status: "unavailable", account: null };
     }
+    if (request !== accountRequest) return;
+    access = next;
+    const recheckAfter = access.status === "active"
+        ? Math.min(Math.max(0, access.expiresAtMs - Date.now()), 2_147_483_647)
+        : access.status === "activating" ? ACTIVATION_RECHECK_MS : undefined;
+    if (recheckAfter !== undefined)
+        accessExpiry = setTimeout(() => void loadAccount(), recheckAfter);
     renderAccount();
 }
 
 async function refreshBrowserStatus() {
-    const label = element("browser-status");
+    const request = ++browserStatusRequest;
+    let state: BrowserModelState;
     try {
-        const state = await send<BrowserModelState>("model:status");
-        browserModel = state;
-        label.textContent =
-            state.error ??
-            (state.status === "ready" || state.status === "loading"
-                ? state.label
-                : "No GGUF model loaded.");
+        state = await send<BrowserModelState>("model:status");
     } catch (error) {
-        browserModel = { status: "error", label: "" };
-        label.textContent = errorMessage(error, "Browser model unavailable.");
+        state = { status: "error", label: "", error: errorMessage(error, "Browser model unavailable.") };
     }
+    if (request !== browserStatusRequest) return;
+    browserModel = state;
+    element("browser-status").textContent =
+        state.error ??
+        (state.status === "ready" || state.status === "loading" ? state.label : "No GGUF model loaded.");
     renderProvider();
+}
+
+function needsLocalSetup() {
+    return preferences.local.source === "server"
+        ? !preferences.local.serverModel
+        : browserModel?.status === "empty" || browserModel?.status === "error";
 }
 
 function renderProvider() {
@@ -148,9 +164,7 @@ function renderProvider() {
     const modelName = modelSource === "server"
         ? serverModel
         : browserModel?.status === "ready" ? browserModel.label : "";
-    const setupNeeded = modelSource === "server"
-        ? !serverModel
-        : browserModel !== undefined && browserModel.status !== "ready" && browserModel.status !== "loading";
+    const setupNeeded = needsLocalSetup();
     const offerLocal = access?.status === "unavailable" && !enabled;
     element("provider-switch").hidden = !canUseCloud;
     online.setAttribute("aria-pressed", String(!usingLocal));
@@ -194,6 +208,10 @@ function apply(patch: Parameters<typeof savePreferences>[0]) {
         .then((next) => {
             const sourceChanged = preferences.local.source !== next.local.source;
             preferences = next;
+            if (sourceChanged) {
+                browserModel = undefined;
+                ++browserStatusRequest;
+            }
             renderAppearance(next.theme);
             renderProvider();
             if (sourceChanged && next.local.source === "browser") void refreshBrowserStatus();
@@ -273,6 +291,13 @@ async function initialize() {
         void send("account:open", { signedIn: Boolean(access?.account) }).catch(fail);
     });
     accountRetry.addEventListener("click", () => void loadAccount());
+    chrome.runtime.onMessage.addListener((message, sender) => {
+        if (
+            message?.type === "account:recheck" &&
+            sender.id === chrome.runtime.id &&
+            sender.url === chrome.runtime.getURL("background.js")
+        ) void loadAccount();
+    });
     void loadAccount();
     preferences = await getPreferences();
     renderAppearance(preferences.theme);
@@ -300,13 +325,12 @@ async function initialize() {
     local.addEventListener("click", () => {
         if (!canUseOnline()) return;
         change({ local: { enabled: true } });
-        if (preferences.local.source === "server" && !preferences.local.serverModel)
-            selectSettings(true);
+        if (needsLocalSetup()) selectSettings(true);
     });
     localSetup.addEventListener("click", () => {
         if (access?.status === "unavailable" && !preferences.local.enabled)
             change({ local: { enabled: true } });
-        if (localSetup.textContent === "Set up Local AI") selectSettings(true);
+        if (needsLocalSetup()) selectSettings(true);
     });
     translateDefaults.addEventListener("click", () => selectDefaults("translate"));
     respellDefaults.addEventListener("click", () => selectDefaults("respell"));

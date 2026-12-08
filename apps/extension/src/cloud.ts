@@ -1,6 +1,7 @@
+import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
 import { runTranslationStream } from "@sapo/client-core/translation-stream";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import type { OnlineAuth } from "./access";
+import { forgetOnlineAccess, type OnlineAuth } from "./access";
 import { convexSite } from "./settings";
 import type { TransformOutput, TransformProgress } from "./messages";
 
@@ -60,10 +61,15 @@ export async function transformOnline(
     if (result.type === "timeout") throw new Error("SAPO timed out. Try the selection again.");
     signal.throwIfAborted();
     if (streamError) throw new Error(streamError);
-    if (result.type === "auth-error" || (result.type === "http-error" && result.status === 401)) {
-        throw new Error("Sign in from the SAPO toolbar popup to use Online.");
+    if (result.type === "http-error") {
+        if (result.status === 401) {
+            forgetOnlineAccess(auth.userId);
+            throw new Error("Sign in from the SAPO toolbar popup to use Online.");
+        }
+        if (result.errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED)
+            forgetOnlineAccess(auth.userId);
+        throw new Error(result.message);
     }
-    if (result.type === "http-error") throw new Error(result.message);
     if (!done || !output.trim()) {
         throw new Error("SAPO couldn’t finish the request. Try again.");
     }

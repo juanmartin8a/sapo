@@ -56,6 +56,8 @@ export type AccountAccess =
     | { status: "free" | "activating"; account: Account }
     | { status: "active"; account: Account; expiresAtMs: number };
 
+export const ACTIVATION_RECHECK_MS = 10_000;
+
 export type BrowserModelState = {
     label: string;
     error?: string;

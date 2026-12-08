@@ -52,8 +52,8 @@ or closed.
   Unload it in the manager to release its resources.
 
 The build uses `VITE_CONVEX_SITE_URL` and `VITE_CONVEX_URL` from the environment
-or the public values in `apps/web/.env.local`. A standard `*.convex.site` URL
-also supplies the matching `*.convex.cloud` default.
+or the public values in `apps/web/.env.local`. Either standard Convex URL
+supplies the matching companion URL for the same deployment.
 Set `SAPO_EXTENSION_WEBSITE_URL` to the origin you want to sign in to.
 It defaults to `http://127.0.0.1:3000`. For a hosted build,
 set `SAPO_EXTENSION_WEBSITE_URL` to the hosted origin and use the same Convex

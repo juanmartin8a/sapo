@@ -14,11 +14,25 @@ function convexSetting(name: "VITE_CONVEX_SITE_URL" | "VITE_CONVEX_URL") {
     return value ? new URL(value) : undefined;
 }
 
-const convexSite = convexSetting("VITE_CONVEX_SITE_URL");
-const convex = convexSetting("VITE_CONVEX_URL") ??
-    (convexSite?.hostname.endsWith(".convex.site")
-        ? new URL(`https://${convexSite.hostname.replace(/\.site$/, ".cloud")}`)
-        : undefined);
+function pairedConvexUrl(url: URL | undefined, kind: "cloud" | "site") {
+    const suffix = `.convex.${kind}`;
+    if (!url?.hostname.endsWith(suffix)) return undefined;
+    const deployment = url.hostname.slice(0, -suffix.length);
+    return new URL(`https://${deployment}.convex.${kind === "site" ? "cloud" : "site"}`);
+}
+
+const configuredSite = convexSetting("VITE_CONVEX_SITE_URL");
+const configuredApi = convexSetting("VITE_CONVEX_URL");
+const expectedApi = pairedConvexUrl(configuredSite, "site");
+if (
+    expectedApi &&
+    configuredApi?.hostname.endsWith(".convex.cloud") &&
+    configuredApi.hostname !== expectedApi.hostname
+) {
+    throw new Error("VITE_CONVEX_URL and VITE_CONVEX_SITE_URL must use the same Convex deployment.");
+}
+const convexSite = configuredSite ?? pairedConvexUrl(configuredApi, "cloud");
+const convex = configuredApi ?? expectedApi;
 function webOrigin(url: URL) {
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
