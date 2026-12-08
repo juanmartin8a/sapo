@@ -462,12 +462,16 @@ label > :is(input, select) {
     margin-inline-start: auto;
 }
 #account-button {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 100%;
     margin-inline-start: auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+#account-retry {
+    flex: none;
 }
 .local-settings {
     margin-top: 16px;

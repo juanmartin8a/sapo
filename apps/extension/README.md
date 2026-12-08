@@ -37,10 +37,11 @@ or closed.
 
 - **Online** uses the account signed in to the SAPO website in the same Chrome
   profile. The popup opens the website for sign-in and account management.
-  Online requires an active Polyglot subscription. The existing Convex
-  deployment checks access and quota.
+  The Online / Local switch appears after SAPO confirms an active Polyglot
+  subscription. The existing Convex deployment checks access and quota.
 - **Local** supports Translate, Respell, and Translate & Respell up to 2,000
-  Unicode characters per request. It works while signed out.
+  Unicode characters per request. SAPO uses it for guests and accounts without
+  active Polyglot access. The popup shows the local model while access is checked.
 - **Local server** uses the selected model's streaming Responses API. Configure
   the server in **Settings → Local AI**, grant Chrome access to that origin,
   then choose a model or enter its ID. Optional API keys live in browser-session
@@ -50,11 +51,13 @@ or closed.
   The model remains in memory after closing the settings page.
   Unload it in the manager to release its resources.
 
-The build uses `VITE_CONVEX_SITE_URL` from the environment or the public value
-in `apps/web/.env.local`. Set `SAPO_EXTENSION_WEBSITE_URL` to the origin you
-want to sign in to. It defaults to `http://127.0.0.1:3000`. For a hosted build,
-set `SAPO_EXTENSION_WEBSITE_URL` to the hosted origin and `VITE_CONVEX_SITE_URL`
-to the same Convex deployment the hosted website uses.
+The build uses `VITE_CONVEX_SITE_URL` and `VITE_CONVEX_URL` from the environment
+or the public values in `apps/web/.env.local`. A standard `*.convex.site` URL
+also supplies the matching `*.convex.cloud` default.
+Set `SAPO_EXTENSION_WEBSITE_URL` to the origin you want to sign in to.
+It defaults to `http://127.0.0.1:3000`. For a hosted build,
+set `SAPO_EXTENSION_WEBSITE_URL` to the hosted origin and use the same Convex
+deployment URLs as the hosted website.
 
 On that Convex deployment, include `chrome-extension://<extension-id>` in
 `SAPO_EXTENSION_ORIGINS` for Online. Use the ID shown in `chrome://extensions`

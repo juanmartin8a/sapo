@@ -8,6 +8,9 @@ const token =
     "." +
     Buffer.from(JSON.stringify({ sub: userId })).toString("base64url") +
     ".signature";
+const auth = { token, userId };
+let accountMode: "active" | "free" | "expired" | "activating" | "signed-out" | "error" | "switched" = "active";
+let planRequests = 0;
 const request: TranslationRequest = {
     input: "Good morning",
     inputLanguage: "English",
@@ -31,9 +34,32 @@ const server = Bun.serve({
     async fetch(incoming) {
         switch (new URL(incoming.url).pathname) {
             case "/app/api/auth/get-session":
-                return Response.json({ user: { id: userId } });
+                return Response.json(accountMode === "signed-out" ? null : {
+                    user: {
+                        id: accountMode === "switched" ? "other-user" : userId,
+                        email: "test@example.invalid",
+                    },
+                });
             case "/app/api/auth/convex/token":
                 return Response.json({ token });
+            case "/api/query": {
+                planRequests++;
+                expect(incoming.headers.get("Authorization")).toBe(`Bearer ${token}`);
+                expect(await incoming.json()).toMatchObject({
+                    path: "subscription:getCurrentSubscriptionStatus",
+                    args: [{ expected_user_id: userId }],
+                });
+                if (accountMode === "error") return new Response(null, { status: 503 });
+                return Response.json({
+                    status: "success",
+                    value: {
+                        user_id: userId,
+                        status: accountMode === "activating" ? "activating" : "inactive",
+                        has_active_subscription: accountMode === "active" || accountMode === "expired",
+                        access_expires_at_ms: Date.now() + (accountMode === "expired" ? -1000 : 60_000),
+                    },
+                });
+            }
             case "/sapopinguino-translate": {
                 expect(incoming.headers.get("Authorization")).toBe(`Bearer ${token}`);
                 const { input } = JSON.parse((await incoming.json()).input);
@@ -70,19 +96,22 @@ const server = Bun.serve({
 Object.assign(globalThis, {
     SAPO_WEBSITE_ORIGIN: server.url.origin,
     SAPO_CONVEX_SITE_ORIGIN: server.url.origin,
+    SAPO_CONVEX_ORIGIN: server.url.origin,
 });
 const { transformOnline } = await import("../src/cloud");
+const { checkAccountAccess, requiresLocal } = await import("../src/access");
 
 afterAll(() => server.stop(true));
 
 test("online translation accepts the shared client's completion marker", async () => {
-    expect(await transformOnline(request, new AbortController())).toEqual({ output: "Buenos días" });
+    expect(await transformOnline(request, new AbortController(), auth)).toEqual({ output: "Buenos días" });
 });
 
 test("online respelling assembles words, whitespace, and punctuation", async () => {
     const result = await transformOnline(
         { ...request, operation: "respell" },
         new AbortController(),
+        auth,
     );
     expect(result).toEqual({ output: "Gud mórning!" });
 });
@@ -98,6 +127,7 @@ test("Translate first sends both languages and keeps only the pronunciation", as
             translateThenRespell: true,
         },
         new AbortController(),
+        auth,
         (chunk) => progress.push(chunk),
     );
     expect(result).toEqual({ output: "Bohn-zhoor", preview: "Bonjour" });
@@ -110,7 +140,7 @@ test("Translate first sends both languages and keeps only the pronunciation", as
 
 test("a partial stream with no completion marker cannot become an edit", async () => {
     await expect(
-        transformOnline({ ...request, input: "incomplete" }, new AbortController()),
+        transformOnline({ ...request, input: "incomplete" }, new AbortController(), auth),
     ).rejects.toThrow("couldn’t finish");
 });
 
@@ -126,9 +156,50 @@ test("cancelling an online request at the preview preserves the cancellation rea
                 translateThenRespell: true,
             },
             controller,
+            auth,
             ({ type }) => {
                 if (type === "preview") controller.abort(new Error("Provider changed"));
             },
         ),
     ).rejects.toThrow("Provider changed");
+});
+
+test("only confirmed, unexpired Polyglot access grants Online authorization", async () => {
+    const check = checkAccountAccess(true);
+    expect(checkAccountAccess()).toBe(check);
+    expect(await check).toMatchObject({ access: { status: "active" }, auth });
+    expect(requiresLocal()).toBe(false);
+    expect(planRequests).toBe(1);
+
+    expect(await checkAccountAccess()).toMatchObject({ access: { status: "active" } });
+    expect(planRequests).toBe(1);
+
+    for (const [mode, expected] of [
+        ["expired", "free"],
+        ["free", "free"],
+        ["activating", "activating"],
+        ["signed-out", "signed-out"],
+    ] as const) {
+        accountMode = mode;
+        const result = await checkAccountAccess(true);
+        expect(result.access.status).toBe(expected);
+        expect(result.auth).toBeUndefined();
+        expect(requiresLocal()).toBe(true);
+    }
+    expect(planRequests).toBe(4);
+});
+
+test("a failed access check or changed account stays unverified", async () => {
+    accountMode = "error";
+    expect(await checkAccountAccess(true)).toEqual({
+        access: {
+            status: "unavailable",
+            account: { name: "", email: "test@example.invalid" },
+        },
+    });
+    expect(requiresLocal()).toBe(false);
+    const beforeSwitch = planRequests;
+    accountMode = "switched";
+    expect(await checkAccountAccess(true)).toMatchObject({ access: { status: "unavailable" } });
+    expect(planRequests).toBe(beforeSwitch);
 });

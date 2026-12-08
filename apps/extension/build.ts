@@ -6,11 +6,19 @@ const web = new URL("../web/", import.meta.url);
 const output = new URL("./dist/", import.meta.url);
 const webEnvironment = await readFile(new URL(".env.local", web), "utf8").catch(() => "");
 const website = new URL(process.env.SAPO_EXTENSION_WEBSITE_URL ?? "http://127.0.0.1:3000");
-const convex = new URL(
-    process.env.VITE_CONVEX_SITE_URL ??
-        webEnvironment.match(/^VITE_CONVEX_SITE_URL\s*=\s*["']?([^\s"'#]+)/m)?.[1] ??
-        "https://convex.invalid",
-);
+const useEnvironment = process.env.VITE_CONVEX_SITE_URL || process.env.VITE_CONVEX_URL;
+function convexSetting(name: "VITE_CONVEX_SITE_URL" | "VITE_CONVEX_URL") {
+    const value = useEnvironment
+        ? process.env[name]
+        : webEnvironment.match(new RegExp(`^${name}\\s*=\\s*["']?([^\\s"'#]+)`, "m"))?.[1];
+    return value ? new URL(value) : undefined;
+}
+
+const convexSite = convexSetting("VITE_CONVEX_SITE_URL");
+const convex = convexSetting("VITE_CONVEX_URL") ??
+    (convexSite?.hostname.endsWith(".convex.site")
+        ? new URL(`https://${convexSite.hostname.replace(/\.site$/, ".cloud")}`)
+        : undefined);
 function webOrigin(url: URL) {
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
@@ -20,7 +28,8 @@ function webOrigin(url: URL) {
 }
 
 const websiteOrigin = webOrigin(website);
-const convexOrigin = webOrigin(convex);
+const convexSiteOrigin = convexSite ? webOrigin(convexSite) : null;
+const convexOrigin = convex ? webOrigin(convex) : null;
 const extensionName = ["localhost", "127.0.0.1", "[::1]"].includes(website.hostname)
     ? "SAPO (Local)"
     : "SAPO";
@@ -40,7 +49,9 @@ const manifest = {
     background: { service_worker: "background.js", type: "module" },
     options_ui: { page: "models.html", open_in_tab: true },
     permissions: ["activeTab", "contextMenus", "offscreen", "scripting", "storage"],
-    host_permissions: [...new Set([hostPermission(website), hostPermission(convex)])],
+    host_permissions: [
+        ...new Set([website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission)),
+    ],
     optional_host_permissions: ["http://*/*", "https://*/*"],
     content_security_policy: {
         extension_pages:
@@ -63,7 +74,8 @@ const build = await Bun.build({
     minify: { syntax: true, whitespace: true },
     define: {
         SAPO_WEBSITE_ORIGIN: JSON.stringify(websiteOrigin),
-        SAPO_CONVEX_SITE_ORIGIN: JSON.stringify(convexOrigin),
+        SAPO_CONVEX_SITE_ORIGIN: JSON.stringify(convexSiteOrigin),
+        SAPO_CONVEX_ORIGIN: JSON.stringify(convexOrigin),
     },
 });
 if (!build.success) throw new Error(build.logs.join("\n"));
@@ -89,5 +101,5 @@ await Promise.all([
 ]);
 console.log(`Built Chrome extension at ${fileURLToPath(output)}`);
 console.log(`Sign-in website: ${websiteOrigin}`);
-if (convex.hostname === "convex.invalid")
-    console.log("Set VITE_CONVEX_SITE_URL to enable online mode.");
+if (!convexSiteOrigin || !convexOrigin)
+    console.log("Set VITE_CONVEX_SITE_URL and VITE_CONVEX_URL to enable online mode.");

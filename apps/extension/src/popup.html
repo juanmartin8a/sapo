@@ -25,11 +25,12 @@
         <main>
             <section id="home" aria-label="Translation settings">
                 <div class="home-group">
-                    <div class="mode-switch" role="group" aria-label="Translation provider">
-                        <button id="online" type="button" aria-pressed="true">Online</button>
-                        <button id="local" type="button" aria-pressed="false">Local</button>
+                    <div id="provider-switch" class="mode-switch" role="group" aria-label="Translation provider" hidden>
+                        <button id="online" type="button" aria-pressed="false">Online</button>
+                        <button id="local" type="button" aria-pressed="true">Local</button>
                     </div>
                     <p class="description" id="provider-description"></p>
+                    <button type="button" class="raised" id="local-setup" hidden>Set up Local AI</button>
                 </div>
                 <section class="language-fields" aria-labelledby="defaults-title">
                     <h2 id="defaults-title">Defaults</h2>
@@ -208,7 +209,8 @@
             <p class="status" id="status" role="status"></p>
         </main>
         <footer>
-            <span id="account" class="description" hidden></span>
+            <span id="account" class="description" role="status" hidden></span>
+            <button type="button" class="quiet" id="account-retry" hidden>Retry</button>
             <span id="account-loading" role="status" aria-label="Checking account"></span>
             <button type="button" class="raised" id="account-button" hidden disabled>Sign in</button>
         </footer>

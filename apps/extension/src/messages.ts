@@ -39,12 +39,22 @@ export type TransformOutput = { output: string; preview?: string };
 export type TransformProgress =
     | { type: "preview"; value: string }
     | { type: "output"; value: string };
-export type TransformReply = TransformResult | TransformProgress | { type: "stoppable" };
+export type TransformReply =
+    | TransformResult
+    | TransformProgress
+    | { type: "checking-access" }
+    | { type: "running"; provider: string };
 
 export interface Account {
     name: string;
     email: string;
 }
+
+export type AccountAccess =
+    | { status: "signed-out"; account: null }
+    | { status: "unavailable"; account: Account | null }
+    | { status: "free" | "activating"; account: Account }
+    | { status: "active"; account: Account; expiresAtMs: number };
 
 export type BrowserModelState = {
     label: string;

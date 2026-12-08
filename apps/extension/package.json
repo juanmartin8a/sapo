@@ -8,9 +8,11 @@
         "test": "bun test"
     },
     "dependencies": {
+        "@sapo/backend": "workspace:*",
         "@sapo/browser-ai": "workspace:*",
         "@sapo/client-core": "workspace:*",
         "@wllama/wllama": "3.13.0",
+        "convex": "1.51.0",
         "jose": "^6.2.17"
     },
     "devDependencies": {

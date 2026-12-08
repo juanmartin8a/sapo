@@ -1,7 +1,7 @@
 import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
 import { listServerModels } from "@sapo/browser-ai/server";
 import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/client-core/translation-stream";
-import { errorMessage, type Account, type BrowserModelState, type Operation } from "./messages";
+import { errorMessage, type AccountAccess, type BrowserModelState, type Operation } from "./messages";
 import {
     cloudConfigured,
     combinedRespellLanguages,
@@ -18,6 +18,7 @@ import { element, options, savePreferences, send, setTheme } from "./ui";
 const online = element<HTMLButtonElement>("online");
 const local = element<HTMLButtonElement>("local");
 const providerDescription = element("provider-description");
+const localSetup = element<HTMLButtonElement>("local-setup");
 const translateDefaults = element<HTMLButtonElement>("translate-defaults");
 const respellDefaults = element<HTMLButtonElement>("respell-defaults");
 const target = element<HTMLSelectElement>("target");
@@ -35,11 +36,14 @@ const model = element<HTMLInputElement>("model");
 const models = element<HTMLDataListElement>("models");
 const discover = element<HTMLButtonElement>("discover");
 const accountButton = element<HTMLButtonElement>("account-button");
+const accountRetry = element<HTMLButtonElement>("account-retry");
 const settingsToggle = element<HTMLButtonElement>("settings-toggle");
 const quickActions = element<HTMLInputElement>("quick-actions-toggle");
 const status = element("status");
 let preferences: Preferences;
-let account: Account | null = null;
+let access: AccountAccess | undefined;
+let accessExpiry: ReturnType<typeof setTimeout> | undefined;
+let browserModel: BrowserModelState | undefined;
 
 function message(text: string, isError = false) {
     status.textContent = text;
@@ -69,54 +73,97 @@ async function updateQuickActions() {
     }
 }
 
-async function loadAccount() {
+function canUseOnline() {
+    return access?.status === "active" && access.expiresAtMs > Date.now();
+}
+
+function renderAccount() {
     const label = element("account");
+    const loading = cloudConfigured && !access;
+    const unavailable = cloudConfigured && access?.status === "unavailable";
+    const account = access?.account;
+    const identity = account && (account.email || account.name || "SAPO account");
+    label.textContent = !cloudConfigured
+        ? "Online needs a Convex deployment."
+        : unavailable
+          ? "Couldn’t check access"
+          : canUseOnline()
+            ? "Polyglot"
+            : access?.status === "free"
+              ? "Free"
+              : access?.status === "activating"
+                ? "Activating Polyglot…"
+                : "";
+    label.hidden = !label.textContent;
+    element("account-loading").hidden = !loading;
+    accountRetry.hidden = !unavailable;
+    accountButton.hidden = !cloudConfigured || loading || (unavailable && !identity);
+    accountButton.disabled = accountButton.hidden;
+    accountButton.textContent = identity || "Sign in";
+    accountButton.title = identity || "";
+    accountButton.classList.toggle("account-identity", Boolean(identity));
+    if (preferences) renderProvider();
+}
+
+async function loadAccount() {
+    clearTimeout(accessExpiry);
+    access = undefined;
+    renderAccount();
+    if (!cloudConfigured) return;
     try {
-        if (!cloudConfigured) {
-            label.textContent = "Online needs a Convex deployment.";
-            return;
+        access = await send<AccountAccess>("account:get");
+        if (access.status === "active") {
+            accessExpiry = setTimeout(
+                () => void loadAccount(),
+                Math.min(Math.max(0, access.expiresAtMs - Date.now()), 2_147_483_647),
+            );
         }
-        account = await send<Account | null>("account:get");
-        if (account) {
-            const identity = account.email || account.name || "SAPO account";
-            accountButton.textContent = identity;
-            accountButton.title = identity;
-            accountButton.classList.add("account-identity");
-        }
-    } catch (error) {
-        label.textContent = errorMessage(error, "Account unavailable");
-    } finally {
-        label.hidden = !label.textContent;
-        element("account-loading").hidden = true;
-        accountButton.hidden = false;
-        accountButton.disabled = !cloudConfigured;
+    } catch {
+        access = { status: "unavailable", account: null };
     }
+    renderAccount();
 }
 
 async function refreshBrowserStatus() {
     const label = element("browser-status");
     try {
         const state = await send<BrowserModelState>("model:status");
+        browserModel = state;
         label.textContent =
             state.error ??
             (state.status === "ready" || state.status === "loading"
                 ? state.label
                 : "No GGUF model loaded.");
     } catch (error) {
+        browserModel = { status: "error", label: "" };
         label.textContent = errorMessage(error, "Browser model unavailable.");
     }
+    renderProvider();
 }
 
 function renderProvider() {
     const { enabled, source: modelSource, serverModel } = preferences.local;
-    online.setAttribute("aria-pressed", String(!enabled));
-    local.setAttribute("aria-pressed", String(enabled));
-    providerDescription.textContent = enabled
-        ? `${modelSource === "browser" ? "Browser model" : serverModel || "Local server"} · Translation and respelling`
-        : SUBSCRIPTION_REQUIRED_MESSAGE;
+    const canUseCloud = canUseOnline();
+    const usingLocal = enabled || !canUseCloud;
+    const modelName = modelSource === "server"
+        ? serverModel
+        : browserModel?.status === "ready" ? browserModel.label : "";
+    const setupNeeded = modelSource === "server"
+        ? !serverModel
+        : browserModel !== undefined && browserModel.status !== "ready" && browserModel.status !== "loading";
+    const offerLocal = access?.status === "unavailable" && !enabled;
+    element("provider-switch").hidden = !canUseCloud;
+    online.setAttribute("aria-pressed", String(!usingLocal));
+    local.setAttribute("aria-pressed", String(usingLocal));
+    const localDescription = modelName
+        ? (canUseCloud ? `${modelName} · Translation and respelling` : `Local · ${modelName}`)
+        : setupNeeded ? "" : "Browser model";
+    providerDescription.textContent = usingLocal ? localDescription : SUBSCRIPTION_REQUIRED_MESSAGE;
+    providerDescription.hidden = !providerDescription.textContent;
+    localSetup.hidden = !usingLocal || (!setupNeeded && !offerLocal);
+    localSetup.textContent = setupNeeded ? "Set up Local AI" : "Use Local";
     serverForm.hidden = modelSource !== "server";
     element("browser-model").hidden = modelSource !== "browser";
-    if (modelSource === "browser") void refreshBrowserStatus();
 }
 
 function renderAppearance(theme: Preferences["theme"]) {
@@ -145,9 +192,11 @@ function apply(patch: Parameters<typeof savePreferences>[0]) {
     message("");
     return savePreferences(patch)
         .then((next) => {
+            const sourceChanged = preferences.local.source !== next.local.source;
             preferences = next;
             renderAppearance(next.theme);
             renderProvider();
+            if (sourceChanged && next.local.source === "browser") void refreshBrowserStatus();
             return next;
         })
         .catch((error: unknown) => {
@@ -221,8 +270,9 @@ async function runServerSettings(discovery: boolean) {
 async function initialize() {
     element<HTMLAnchorElement>("website").href = website;
     accountButton.addEventListener("click", () => {
-        void send("account:open", { signedIn: Boolean(account) }).catch(fail);
+        void send("account:open", { signedIn: Boolean(access?.account) }).catch(fail);
     });
+    accountRetry.addEventListener("click", () => void loadAccount());
     void loadAccount();
     preferences = await getPreferences();
     renderAppearance(preferences.theme);
@@ -242,12 +292,21 @@ async function initialize() {
     model.value = preferences.local.serverModel;
     key.value = await getServerKey(endpoint.value);
     renderProvider();
+    if (preferences.local.source === "browser") void refreshBrowserStatus();
 
-    online.addEventListener("click", () => change({ local: { enabled: false } }));
+    online.addEventListener("click", () => {
+        if (canUseOnline()) change({ local: { enabled: false } });
+    });
     local.addEventListener("click", () => {
+        if (!canUseOnline()) return;
         change({ local: { enabled: true } });
         if (preferences.local.source === "server" && !preferences.local.serverModel)
             selectSettings(true);
+    });
+    localSetup.addEventListener("click", () => {
+        if (access?.status === "unavailable" && !preferences.local.enabled)
+            change({ local: { enabled: true } });
+        if (localSetup.textContent === "Set up Local AI") selectSettings(true);
     });
     translateDefaults.addEventListener("click", () => selectDefaults("translate"));
     respellDefaults.addEventListener("click", () => selectDefaults("respell"));

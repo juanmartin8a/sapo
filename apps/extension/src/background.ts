@@ -1,7 +1,8 @@
 import { generateOnServer } from "@sapo/browser-ai/server";
 import { AUTO_DETECT_LANGUAGE_LABEL } from "@sapo/client-core/constants/languages";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import { getAccount, transformOnline } from "./cloud";
+import { checkAccountAccess, LOCAL_ONLY_ACCESS_KEY, requiresLocal } from "./access";
+import { transformOnline } from "./cloud";
 import { transformLocal } from "./local";
 import {
     getPreferences,
@@ -27,7 +28,8 @@ import {
 
 const selectionMenuId = "sapo-selection";
 const offscreenPath = "offscreen.html";
-const activeTransforms = new Map<AbortController, string>();
+type ActiveTransform = { local: Preferences["local"]; usingLocal?: boolean };
+const activeTransforms = new Map<AbortController, ActiveTransform>();
 const browserProgress = new Map<string, (progress: TransformProgress) => void>();
 let creating: Promise<void> | undefined;
 let settingsQueue = Promise.resolve();
@@ -48,27 +50,42 @@ function existingModelRuntime() {
     });
 }
 
-function providerIdentity(local: Preferences["local"]) {
-    if (!local.enabled) return "online";
+function localIdentity(local: Preferences["local"]) {
     if (local.source === "browser") return "browser";
     return JSON.stringify(["server", local.baseUrl, local.serverModel]);
 }
 
-async function selectionContext(): Promise<SelectionContext> {
-    const { theme, local } = await getPreferences();
-    if (!local.enabled) return { theme, provider: "online" };
-    const model: BrowserModelState | undefined =
-        local.source === "browser" && (await existingModelRuntime()).length
-            ? await chrome.runtime.sendMessage({ type: "engine:status" }).catch(() => undefined)
-            : undefined;
+async function browserModelStatus(): Promise<BrowserModelState> {
+    if (!(await existingModelRuntime()).length) return EMPTY_MODEL;
+    return (await chrome.runtime.sendMessage({ type: "engine:status" })) ?? EMPTY_MODEL;
+}
+
+async function localProvider(local: Preferences["local"], model?: BrowserModelState) {
     const instanceId = model?.status === "ready" ? model.instanceId : undefined;
-    const identity = JSON.stringify([providerIdentity(local), instanceId]);
+    const identity = JSON.stringify([localIdentity(local), instanceId]);
     // Share an identifier for repeat matching without exposing local server settings.
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
-    const provider = Array.from(new Uint8Array(digest), (byte) =>
+    return Array.from(new Uint8Array(digest), (byte) =>
         byte.toString(16).padStart(2, "0"),
     ).join("");
-    return { theme, provider };
+}
+
+async function useLocalByDefault() {
+    const inMemory = requiresLocal();
+    if (inMemory !== undefined) return inMemory;
+    const hint = await chrome.storage.session
+        .get<{ [LOCAL_ONLY_ACCESS_KEY]?: boolean }>(LOCAL_ONLY_ACCESS_KEY)
+        .catch(() => undefined);
+    return requiresLocal() ?? (hint?.[LOCAL_ONLY_ACCESS_KEY] === true);
+}
+
+async function selectionContext(): Promise<SelectionContext> {
+    const { theme, local } = await getPreferences();
+    if (!local.enabled && !(await useLocalByDefault())) return { theme, provider: "online" };
+    const model = local.source === "browser"
+        ? await browserModelStatus().catch(() => EMPTY_MODEL)
+        : undefined;
+    return { theme, provider: await localProvider(local, model) };
 }
 
 async function openModelRuntime() {
@@ -161,7 +178,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             task = selectionContext();
             break;
         case "account:get":
-            task = getAccount();
+            task = checkAccountAccess(true).then(({ access }) => access);
             break;
         case "account:open":
             task = chrome.tabs.create({
@@ -180,9 +197,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                     },
                 });
                 const next = await getPreferences();
-                const nextProvider = providerIdentity(next.local);
-                for (const [controller, provider] of activeTransforms) {
-                    if (provider !== nextProvider) {
+                for (const [controller, request] of activeTransforms) {
+                    if (
+                        request.local.enabled !== next.local.enabled ||
+                        (request.usingLocal !== false &&
+                            localIdentity(request.local) !== localIdentity(next.local))
+                    ) {
                         controller.abort(new Error("The model or provider changed. Try again."));
                     }
                 }
@@ -213,11 +233,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             task = openModelRuntime();
             break;
         case "model:status":
-            task = existingModelRuntime().then((contexts) =>
-                contexts.length
-                    ? chrome.runtime.sendMessage({ type: "engine:status" })
-                    : EMPTY_MODEL,
-            );
+            task = browserModelStatus();
             break;
         default:
             return;
@@ -233,8 +249,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 async function transform(
     message: Extract<TransformMessage, { type: "start" }>,
     controller: AbortController,
-    onCanStop: () => void,
-    onProgress: (progress: TransformProgress) => void,
+    post: (reply: TransformReply) => void,
 ): Promise<TransformResult> {
     if (
         (message.operation !== "translate" && message.operation !== "respell") ||
@@ -246,11 +261,12 @@ async function transform(
         throw new Error("Select readable text up to 10,000 characters.");
     }
     const signal = controller.signal;
-    const settings = await queueSettings(async () => {
+    const { settings, active } = await queueSettings(async () => {
         const preferences = await getPreferences();
         signal.throwIfAborted();
-        activeTransforms.set(controller, providerIdentity(preferences.local));
-        return preferences;
+        const active: ActiveTransform = { local: preferences.local };
+        activeTransforms.set(controller, active);
+        return { settings: preferences, active };
     });
     const translateThenRespell =
         message.operation === "respell" && message.translateThenRespell === true;
@@ -267,15 +283,33 @@ async function transform(
         translateThenRespell,
     };
     signal.throwIfAborted();
-    onCanStop();
-    if (!settings.local.enabled) {
-        const result = await transformOnline(request, controller, onProgress);
+    const local = settings.local;
+    const onProgress = (progress: TransformProgress) => {
+        if (!signal.aborted) post(progress);
+    };
+    const useLocal = local.enabled || (await useLocalByDefault());
+    signal.throwIfAborted();
+    if (!useLocal) {
+        post({ type: "checking-access" });
+        const { access, auth } = await checkAccountAccess();
         signal.throwIfAborted();
-        return { type: "complete", ...result };
+        if (access.status === "unavailable")
+            throw new Error("Couldn’t check Polyglot access. Retry or select Local in the SAPO popup.");
+        if (access.status === "active" && auth && access.expiresAtMs > Date.now()) {
+            active.usingLocal = false;
+            post({ type: "running", provider: "online" });
+            const result = await transformOnline(request, controller, auth, onProgress);
+            signal.throwIfAborted();
+            return { type: "complete", ...result };
+        }
     }
 
-    if (settings.local.source === "server") {
-        const { baseUrl, serverModel } = settings.local;
+    active.usingLocal = true;
+    if (local.source === "server") {
+        const provider = await localProvider(local);
+        signal.throwIfAborted();
+        post({ type: "running", provider });
+        const { baseUrl, serverModel } = local;
         if (!serverModel) throw new Error("Select a local model in SAPO → Settings → Local AI.");
         const connection = await serverConnection(baseUrl);
         signal.throwIfAborted();
@@ -290,9 +324,13 @@ async function transform(
         return { type: "complete", ...result };
     }
 
-    if (!(await existingModelRuntime()).length) {
+    const model = await browserModelStatus();
+    if (model.status !== "ready") {
         throw new Error("Load a GGUF model from SAPO → Settings → Local AI.");
     }
+    const provider = await localProvider(local, model);
+    signal.throwIfAborted();
+    post({ type: "running", provider });
     const id = crypto.randomUUID();
     const cancel = () => {
         void chrome.runtime.sendMessage({ type: "engine:cancel", id }).catch(() => undefined);
@@ -336,14 +374,7 @@ chrome.runtime.onConnect.addListener((port) => {
     port.onMessage.addListener((message: TransformMessage) => {
         if (started || message?.type !== "start") return;
         started = true;
-        void transform(
-            message,
-            controller,
-            () => post({ type: "stoppable" }),
-            (progress) => {
-                if (!controller.signal.aborted) post(progress);
-            },
-        )
+        void transform(message, controller, post)
             .catch((error: unknown): TransformResult => ({
                 type: "error",
                 message: errorMessage(error, "SAPO couldn’t finish the request."),

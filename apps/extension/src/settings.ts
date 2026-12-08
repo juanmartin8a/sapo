@@ -8,11 +8,13 @@ import { languages } from "@sapo/client-core/constants/languages";
 import type { LanguagePreferences, SelectionDefaults } from "./messages";
 
 declare const SAPO_WEBSITE_ORIGIN: string;
-declare const SAPO_CONVEX_SITE_ORIGIN: string;
+declare const SAPO_CONVEX_SITE_ORIGIN: string | null;
+declare const SAPO_CONVEX_ORIGIN: string | null;
 
 export const website = SAPO_WEBSITE_ORIGIN;
 export const convexSite = SAPO_CONVEX_SITE_ORIGIN;
-export const cloudConfigured = new URL(convexSite).hostname !== "convex.invalid";
+export const convexOrigin = SAPO_CONVEX_ORIGIN;
+export const cloudConfigured = Boolean(convexSite && convexOrigin);
 export const outputLanguages = Object.values(languages);
 export const combinedRespellLanguages = ["Source", ...outputLanguages];
 export type Theme = "system" | "light" | "dark";

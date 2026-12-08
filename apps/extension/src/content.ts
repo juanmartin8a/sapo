@@ -47,6 +47,7 @@ interface Passage {
     loadingDefaults?: boolean;
     port?: chrome.runtime.Port;
     working?: Operation;
+    checkingAccess?: boolean;
     preview?: string;
     streamedOutput?: string;
     stoppable?: boolean;
@@ -470,7 +471,11 @@ function start() {
             );
         }
         const text = working
-            ? (combined ? "Translating and respelling…" : undefined)
+            ? (passage.checkingAccess
+                ? "Checking Polyglot access…"
+                : combined
+                  ? "Translating and respelling…"
+                  : undefined)
             : (passage.error ?? (passage.loadingDefaults ? "Loading languages…" : undefined));
         if (!text) return;
 
@@ -684,6 +689,7 @@ function start() {
         closeRequest(passage);
         const modeCompleted = passage.mode === passage.working;
         passage.working = undefined;
+        passage.checkingAccess = false;
         passage.preview = undefined;
         passage.streamedOutput = undefined;
         passage.stoppable = false;
@@ -718,8 +724,16 @@ function start() {
             heartbeats.set(passage, pending);
             port.onMessage.addListener((reply: TransformReply) => {
                 if (passage.port !== port) return;
-                if (reply.type === "stoppable") {
+                if (reply.type === "checking-access" || reply.type === "running") {
+                    passage.checkingAccess = reply.type === "checking-access";
                     passage.stoppable = true;
+                    if (reply.type === "running") {
+                        passage.lastRequest = { key, provider: reply.provider };
+                        if (active?.passage === passage) {
+                            ++contextRequest;
+                            provider = reply.provider;
+                        }
+                    }
                     if (active?.passage === passage) render();
                     return;
                 }
