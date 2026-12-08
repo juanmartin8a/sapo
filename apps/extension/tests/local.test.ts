@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { transformLocal } from "../src/local";
+import type { TransformProgress } from "../src/messages";
 
 const request: TranslationRequest = {
     input: "Nos vemos mañana.",
@@ -12,7 +13,7 @@ const request: TranslationRequest = {
 };
 
 test("a local combined result keeps the translation preview separate from the page edit", async () => {
-    const preview: string[] = [];
+    const progress: TransformProgress[] = [];
     const result = await transformLocal(
         request,
         async ({ input }, _signal, onText) => {
@@ -21,15 +22,20 @@ test("a local combined result keeps the translation preview separate from the pa
                 return '{"translation":"See you tomorrow.","detectedSourceLanguage":"Spanish"}';
             }
             expect(input).toBe("See you tomorrow.");
-            expect(preview).toEqual(["See you tomorrow."]);
+            expect(progress).toEqual([{ type: "preview", value: "See you tomorrow." }]);
             onText?.("Sí yu");
             onText?.(" tumóro.");
             return "Sí yu tumóro.";
         },
         new AbortController().signal,
-        (chunk) => preview.push(chunk),
+        (chunk) => progress.push(chunk),
     );
     expect(result).toEqual({ preview: "See you tomorrow.", output: "Sí yu tumóro." });
+    expect(progress).toEqual([
+        { type: "preview", value: "See you tomorrow." },
+        { type: "output", value: "Sí yu" },
+        { type: "output", value: " tumóro." },
+    ]);
 });
 
 test("stopping at the translation preview cancels the respelling stage", async () => {
@@ -44,7 +50,9 @@ test("stopping at the translation preview cancels the respelling stage", async (
                 return "See you tomorrow.";
             },
             controller.signal,
-            () => controller.abort(new Error("Stopped")),
+            ({ type }) => {
+                if (type === "preview") controller.abort(new Error("Stopped"));
+            },
         ),
     ).rejects.toThrow("Stopped");
     expect(stages).toBe(1);

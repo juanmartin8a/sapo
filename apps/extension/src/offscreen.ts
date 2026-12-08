@@ -61,11 +61,16 @@ async function transform(id: string, request: TranslationRequest): Promise<Trans
     const controller = new AbortController();
     requests.set(id, controller);
     try {
-        const result = await transformLocal(request, model.generate, controller.signal, (value) => {
-            void chrome.runtime
-                .sendMessage({ type: "engine:preview", id, value })
-                .catch(() => undefined);
+        let sending = Promise.resolve();
+        const result = await transformLocal(request, model.generate, controller.signal, (progress) => {
+            sending = sending.then(async () => {
+                if (controller.signal.aborted) return;
+                await chrome.runtime
+                    .sendMessage({ type: "engine:progress", id, progress })
+                    .catch(() => undefined);
+            });
         });
+        await sending;
         controller.signal.throwIfAborted();
         return { type: "complete", ...result };
     } finally {

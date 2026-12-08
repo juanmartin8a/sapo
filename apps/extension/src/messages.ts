@@ -36,10 +36,10 @@ export type TransformMessage =
 export type TransformResult =
     ({ type: "complete" } & TransformOutput) | { type: "error"; message: string };
 export type TransformOutput = { output: string; preview?: string };
-export type TransformReply =
-    | TransformResult
-    | { type: "stoppable" }
-    | { type: "preview"; value: string };
+export type TransformProgress =
+    | { type: "preview"; value: string }
+    | { type: "output"; value: string };
+export type TransformReply = TransformResult | TransformProgress | { type: "stoppable" };
 
 export interface Account {
     name: string;

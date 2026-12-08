@@ -10,6 +10,7 @@ import {
     type TransformOutput,
     type TransformReply,
 } from "./messages";
+import { characters, replaceCharacters } from "./highlight-output";
 import { combinedRespellLanguages, outputLanguages } from "./settings";
 import { options, send } from "./ui";
 
@@ -31,6 +32,7 @@ interface Mark {
     original: string;
     leading: string;
     trailing: string;
+    source: string[];
 }
 
 type Mode = "original" | Operation;
@@ -46,6 +48,7 @@ interface Passage {
     port?: chrome.runtime.Port;
     working?: Operation;
     preview?: string;
+    streamedOutput?: string;
     stoppable?: boolean;
     lastRequest?: { key: string; provider: string | undefined };
     error?: string;
@@ -246,7 +249,7 @@ function start() {
     let provider: string | undefined;
     let contextRequest = 0;
     let contextReady: Promise<void> | undefined;
-    let previewFramePending = false;
+    const pendingPassages = new Set<Passage>();
 
     function refreshContext() {
         const request = ++contextRequest;
@@ -487,16 +490,21 @@ function start() {
         if (output) output.textContent = text ?? "";
     }
 
-    function schedulePreview() {
-        if (previewFramePending) return;
-        previewFramePending = true;
+    function scheduleProgress(passage: Passage) {
+        const framePending = pendingPassages.size > 0;
+        pendingPassages.add(passage);
+        if (framePending) return;
         requestAnimationFrame(() => {
-            previewFramePending = false;
-            const passage = active?.passage;
-            if (passage?.mode === "respell" && passage.working === "respell") {
-                updatePreview(passage.preview);
-                position();
+            for (const pending of pendingPassages) {
+                if (!passages.has(pending) || !pending.working || pending.working !== pending.mode)
+                    continue;
+                if (pending.streamedOutput !== undefined && !paintPassage(pending)) continue;
+                if (active?.passage === pending) {
+                    updatePreview(pending.preview);
+                    position();
+                }
             }
+            pendingPassages.clear();
         });
     }
 
@@ -611,13 +619,12 @@ function start() {
             element.dataset.sapoPassage = "";
             text.before(element);
             element.append(text);
-            return { element, original, leading, trailing };
+            const source = characters(
+                original.slice(leading.length, original.length - trailing.length),
+            );
+            return { element, original, leading, trailing, source };
         });
-        const resultAnchor =
-            marks.find(
-                ({ original, leading, trailing }) =>
-                    original.length > leading.length + trailing.length,
-            )?.element ?? marks[0].element;
+        const resultAnchor = marks.find(({ source }) => source.length)?.element ?? marks[0].element;
         const passage: Passage = {
             input: candidate.input,
             marks,
@@ -631,35 +638,38 @@ function start() {
         return passage;
     }
 
-    function showMode(passage: Passage, mode: Mode) {
-        const result =
-            mode === "original" || !passage.defaults
-                ? undefined
-                : passage.results.get(resultKey(mode, passage.defaults))?.output;
+    function paintPassage(passage: Passage) {
         if (passage.marks.some(({ element }) => !element.isConnected)) {
             release(passage);
             if (active?.passage === passage) close();
-            return;
+            return false;
         }
+        const { mode, defaults, working } = passage;
+        const streamed = mode === working ? passage.streamedOutput?.trimStart() : undefined;
+        const saved =
+            mode !== "original" && defaults
+                ? passage.results.get(resultKey(mode, defaults))?.output
+                : undefined;
+        const output = streamed || saved;
+        const replacements = output
+            ? replaceCharacters(passage.marks, output, Boolean(streamed))
+            : undefined;
+        passage.marks.forEach(({ element, original, leading, trailing }, index) => {
+            const replacement = replacements ? replacements[index] : undefined;
+            const text = replacement ? leading + replacement.text + trailing : original;
+            if (element.textContent !== text) element.textContent = text;
+            element.hidden = text.length === 0;
+            element.toggleAttribute("data-sapo-result", Boolean(replacement?.hasOutput));
+        });
+        if (active?.passage === passage && active.anchor.hidden) active.anchor = passage.resultAnchor;
+        return true;
+    }
+
+    function showMode(passage: Passage, mode: Mode) {
         if (passage.mode !== mode) passage.error = undefined;
         passage.mode = mode;
         if (mode !== "original") loadDefaults(passage);
-        for (const { element, original, leading, trailing } of passage.marks) {
-            const text =
-                result === undefined
-                    ? original
-                    : leading + (element === passage.resultAnchor ? result : "") + trailing;
-            element.textContent = text;
-            element.hidden = text.length === 0;
-            element.toggleAttribute(
-                "data-sapo-result",
-                result !== undefined && element === passage.resultAnchor,
-            );
-        }
-        if (active?.passage === passage) {
-            if (active.anchor.hidden) active.anchor = passage.resultAnchor;
-            render();
-        }
+        if (paintPassage(passage) && active?.passage === passage) render();
     }
 
     function closeRequest(passage: Passage) {
@@ -675,6 +685,7 @@ function start() {
         const modeCompleted = passage.mode === passage.working;
         passage.working = undefined;
         passage.preview = undefined;
+        passage.streamedOutput = undefined;
         passage.stoppable = false;
         if (modeCompleted) {
             passage.error = error;
@@ -712,9 +723,11 @@ function start() {
                     if (active?.passage === passage) render();
                     return;
                 }
-                if (reply.type === "preview") {
-                    passage.preview = (passage.preview ?? "") + reply.value;
-                    if (active?.passage === passage && passage.mode === operation) schedulePreview();
+                if (reply.type === "preview" || reply.type === "output") {
+                    if (reply.type === "preview")
+                        passage.preview = (passage.preview ?? "") + reply.value;
+                    else passage.streamedOutput = (passage.streamedOutput ?? "") + reply.value;
+                    if (passage.mode === operation) scheduleProgress(passage);
                     return;
                 }
                 if (reply.type === "error") {

@@ -2,7 +2,7 @@ import { decodeJwt } from "jose";
 import { runTranslationStream } from "@sapo/client-core/translation-stream";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { cloudConfigured, convexSite, website } from "./settings";
-import type { Account, TransformOutput } from "./messages";
+import type { Account, TransformOutput, TransformProgress } from "./messages";
 
 type WebsiteSession = { user: { id: string; name?: string; email?: string } };
 
@@ -34,7 +34,7 @@ export async function getAccount(): Promise<Account | null> {
 export async function transformOnline(
     request: TranslationRequest,
     controller: AbortController,
-    onPreview?: (value: string) => void,
+    onProgress?: (progress: TransformProgress) => void,
 ): Promise<TransformOutput> {
     let output = "";
     let preview = "";
@@ -51,17 +51,22 @@ export async function transformOnline(
         {
             isActive: () => !signal.aborted,
             onToken: (token) => {
-                if (token.type === "translation_preview" && token.value) {
+                if (token.type === "translation_preview") {
+                    if (!token.value) return "continue";
                     preview += token.value;
-                    onPreview?.(token.value);
-                } else if (token.type === "word") {
-                    output += token.output ?? "";
-                } else if (
-                    token.type === "translate" ||
-                    token.type === "whitespace" ||
-                    token.type === "punctuation"
+                    onProgress?.({ type: "preview", value: token.value });
+                    return "continue";
+                }
+                const value = token.type === "word" ? token.output : token.value;
+                if (
+                    value &&
+                    (token.type === "word" ||
+                        token.type === "translate" ||
+                        token.type === "whitespace" ||
+                        token.type === "punctuation")
                 ) {
-                    output += token.value ?? "";
+                    output += value;
+                    onProgress?.({ type: "output", value });
                 }
                 return "continue";
             },

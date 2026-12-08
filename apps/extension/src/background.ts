@@ -20,6 +20,7 @@ import {
     type ContentMessage,
     type SelectionContext,
     type TransformMessage,
+    type TransformProgress,
     type TransformReply,
     type TransformResult,
 } from "./messages";
@@ -27,7 +28,7 @@ import {
 const selectionMenuId = "sapo-selection";
 const offscreenPath = "offscreen.html";
 const activeTransforms = new Map<AbortController, string>();
-const browserPreviews = new Map<string, (value: string) => void>();
+const browserProgress = new Map<string, (progress: TransformProgress) => void>();
 let creating: Promise<void> | undefined;
 let settingsQueue = Promise.resolve();
 
@@ -132,14 +133,16 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const type = message?.type;
-    if (type === "engine:preview") {
+    if (type === "engine:progress") {
+        const progress = message.progress;
         if (
             sender.id === chrome.runtime.id &&
             sender.url === chrome.runtime.getURL(offscreenPath) &&
-            typeof message.value === "string"
+            (progress?.type === "preview" || progress?.type === "output") &&
+            typeof progress.value === "string"
         ) {
-            const preview = browserPreviews.get(message.id);
-            if (preview) preview(message.value);
+            browserProgress.get(message.id)?.(progress);
+            respond();
         }
         return;
     }
@@ -231,7 +234,7 @@ async function transform(
     message: Extract<TransformMessage, { type: "start" }>,
     controller: AbortController,
     onCanStop: () => void,
-    onPreview: (value: string) => void,
+    onProgress: (progress: TransformProgress) => void,
 ): Promise<TransformResult> {
     if (
         (message.operation !== "translate" && message.operation !== "respell") ||
@@ -266,7 +269,7 @@ async function transform(
     signal.throwIfAborted();
     onCanStop();
     if (!settings.local.enabled) {
-        const result = await transformOnline(request, controller, onPreview);
+        const result = await transformOnline(request, controller, onProgress);
         signal.throwIfAborted();
         return { type: "complete", ...result };
     }
@@ -281,7 +284,7 @@ async function transform(
             (prompt, stageSignal, onText) =>
                 generateOnServer(connection, serverModel, prompt, stageSignal, onText),
             signal,
-            onPreview,
+            onProgress,
         );
         signal.throwIfAborted();
         return { type: "complete", ...result };
@@ -296,7 +299,7 @@ async function transform(
     };
     signal.throwIfAborted();
     signal.addEventListener("abort", cancel, { once: true });
-    browserPreviews.set(id, onPreview);
+    browserProgress.set(id, onProgress);
     try {
         const response: TransformResult | undefined = await chrome.runtime.sendMessage({
             type: "engine:transform",
@@ -308,7 +311,7 @@ async function transform(
             throw new Error(response?.message ?? "The browser model is unavailable.");
         return response;
     } finally {
-        browserPreviews.delete(id);
+        browserProgress.delete(id);
         signal.removeEventListener("abort", cancel);
     }
 }
@@ -337,8 +340,8 @@ chrome.runtime.onConnect.addListener((port) => {
             message,
             controller,
             () => post({ type: "stoppable" }),
-            (value) => {
-                if (!controller.signal.aborted) post({ type: "preview", value });
+            (progress) => {
+                if (!controller.signal.aborted) post(progress);
             },
         )
             .catch((error: unknown): TransformResult => ({

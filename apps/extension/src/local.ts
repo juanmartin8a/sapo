@@ -1,12 +1,12 @@
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { runLocalTransformation, type LocalGenerate } from "@sapo/browser-ai/transform";
-import type { TransformOutput } from "./messages";
+import type { TransformOutput, TransformProgress } from "./messages";
 
 export async function transformLocal(
     request: TranslationRequest,
     generate: LocalGenerate,
     signal: AbortSignal,
-    onPreview: (value: string) => void,
+    onProgress: (progress: TransformProgress) => void,
 ): Promise<TransformOutput> {
     let output = "";
     let preview = "";
@@ -14,9 +14,10 @@ export async function transformLocal(
         if (!token.value) return;
         if (token.type === "translation_preview") {
             preview += token.value;
-            onPreview(token.value);
+            onProgress({ type: "preview", value: token.value });
         } else {
             output += token.value;
+            onProgress({ type: "output", value: token.value });
         }
     });
     return { output, ...(preview && { preview }) };

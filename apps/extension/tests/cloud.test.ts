@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
+import type { TransformProgress } from "../src/messages";
 
 const userId = "extension-test-user";
 const token =
@@ -87,7 +88,7 @@ test("online respelling assembles words, whitespace, and punctuation", async () 
 });
 
 test("Translate first sends both languages and keeps only the pronunciation", async () => {
-    const preview: string[] = [];
+    const progress: TransformProgress[] = [];
     const result = await transformOnline(
         {
             ...request,
@@ -97,10 +98,14 @@ test("Translate first sends both languages and keeps only the pronunciation", as
             translateThenRespell: true,
         },
         new AbortController(),
-        (value) => preview.push(value),
+        (chunk) => progress.push(chunk),
     );
     expect(result).toEqual({ output: "Bohn-zhoor", preview: "Bonjour" });
-    expect(preview).toEqual(["Bon", "jour"]);
+    expect(progress).toEqual([
+        { type: "preview", value: "Bon" },
+        { type: "preview", value: "jour" },
+        { type: "output", value: "Bohn-zhoor" },
+    ]);
 });
 
 test("a partial stream with no completion marker cannot become an edit", async () => {
@@ -121,7 +126,9 @@ test("cancelling an online request at the preview preserves the cancellation rea
                 translateThenRespell: true,
             },
             controller,
-            () => controller.abort(new Error("Provider changed")),
+            ({ type }) => {
+                if (type === "preview") controller.abort(new Error("Provider changed"));
+            },
         ),
     ).rejects.toThrow("Provider changed");
 });
