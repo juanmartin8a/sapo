@@ -214,8 +214,7 @@ export default function SettingsScreen() {
                         </Show>
                         <p class="settings-note muted">
                             Online translation and respelling require an internet connection. Local
-                            translation can continue while this page is open and the model is
-                            available.
+                            AI can continue while this page is open and the model is available.
                         </p>
                     </section>
                 </Show>

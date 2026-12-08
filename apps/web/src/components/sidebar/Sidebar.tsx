@@ -17,7 +17,8 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
     const { translation, auth, preferencesReady, isPwa } = useAppState();
     const captionedSelector = () => props.layout === "panel" && !isPwa;
     const canRespell = () =>
-        auth.state.status === "authenticated" && auth.state.hasActiveSubscription === true;
+        translation.usesLocalModel() ||
+        (auth.state.status === "authenticated" && auth.state.hasActiveSubscription === true);
     const [animateOptions, setAnimateOptions] = createSignal(false);
     const { busy } = translation;
     return (
@@ -47,7 +48,9 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
                             }
                             disabled={!canRespell()}
                             title={
-                                canRespell() ? undefined : "Respelling is included with Polyglot."
+                                canRespell()
+                                    ? undefined
+                                    : "Use Local AI or sign in with Polyglot to respell."
                             }
                             onClick={() => {
                                 if (!canRespell()) return;

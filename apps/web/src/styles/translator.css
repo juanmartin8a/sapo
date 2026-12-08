@@ -1839,11 +1839,6 @@
     .local-mode-switch button {
         flex: 1;
     }
-    .local-model-notice {
-        margin: 0;
-        font-size: 12px;
-        line-height: 1.5;
-    }
     .connection-dot {
         display: inline-block;
         width: 5px;
@@ -1994,9 +1989,6 @@
     }
     .model-dropdown-panel .local-model-details-content {
         min-height: 0;
-    }
-    .model-dropdown-panel .local-model-notice {
-        padding-top: 12px;
     }
     .model-dropdown-panel .local-model-fields {
         gap: 14px;

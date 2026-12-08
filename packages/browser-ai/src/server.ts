@@ -1,6 +1,5 @@
 import { normalizeServerUrl, LOCAL_OUTPUT_TOKENS } from "./config";
-import { localTranslationInstructions } from "./prompt";
-import type { TranslationRequest } from "@sapo/client-core/translation-request";
+import type { LocalPrompt } from "./prompt";
 
 interface ServerConnection {
     baseUrl: string;
@@ -87,7 +86,7 @@ function object(value: unknown): EventObject {
 
 export async function readResponseStream(
     body: ReadableStream<Uint8Array>,
-    onText: (text: string) => void,
+    onText: ((text: string) => void) | undefined,
     signal: AbortSignal,
 ) {
     const reader = body.getReader();
@@ -103,6 +102,11 @@ export async function readResponseStream(
         void reader.cancel().catch(() => undefined);
     };
     signal.addEventListener("abort", cancel, { once: true });
+    const appendText = (text: string) => {
+        output += text;
+        onText?.(text);
+        signal.throwIfAborted();
+    };
     const emit = () => {
         if (!data.length) {
             eventName = "";
@@ -124,22 +128,21 @@ export async function readResponseStream(
         const type = event.type ?? eventName;
         eventName = "";
         if (type === "response.output_text.delta" && typeof event.delta === "string") {
-            output += event.delta;
-            onText(event.delta);
+            appendText(event.delta);
         } else if (type === "response.refusal.delta" || type === "response.refusal.done") {
-            throw new Error("The model declined to translate this text.");
+            throw new Error("The model declined this request.");
         } else if (type === "error" || type === "response.failed") {
             throw new Error(
-                "The local model could not complete the translation. Check the server logs or try another model.",
+                "The local model could not complete the request. Check the server logs or try another model.",
             );
         } else if (type === "response.incomplete") {
             throw new Error(
-                "The translation was cut short. Try a shorter input or a model with a larger context.",
+                "The local output was cut short. Try a shorter input or a model with a larger context.",
             );
         } else if (type === "response.completed") {
             const response = object(event.response);
             if (response.status && response.status !== "completed")
-                throw new Error("The local model did not finish the translation.");
+                throw new Error("The local model did not finish the request.");
             // Some compatible servers return output only in the terminal event.
             if (!output && Array.isArray(response.output)) {
                 for (const item of response.output) {
@@ -147,10 +150,8 @@ export async function readResponseStream(
                     if (message.type !== "message" || !Array.isArray(message.content)) continue;
                     for (const part of message.content) {
                         const content = object(part);
-                        if (content.type === "output_text" && typeof content.text === "string") {
-                            output += content.text;
-                            onText(content.text);
-                        }
+                        if (content.type === "output_text" && typeof content.text === "string")
+                            appendText(content.text);
                     }
                 }
             }
@@ -194,12 +195,14 @@ export async function readResponseStream(
                 break;
             }
         }
+        signal.throwIfAborted();
         if (!completed)
             throw new Error(
-                "The local server disconnected before finishing the translation. Please try again.",
+                "The local server disconnected before finishing the request. Please try again.",
             );
         if (!output.trim())
-            throw new Error("The local model returned no translation. Try another model.");
+            throw new Error("The local model returned no output. Try another model.");
+        return output;
     } finally {
         signal.removeEventListener("abort", cancel);
         await reader.cancel().catch(() => undefined);
@@ -207,22 +210,22 @@ export async function readResponseStream(
     }
 }
 
-export async function translateOnServer(
+export async function generateOnServer(
     connection: ServerConnection,
     model: string,
-    request: TranslationRequest,
+    { instructions, input, direct }: LocalPrompt,
     signal: AbortSignal,
-    onText: (text: string) => void,
+    onText?: (text: string) => void,
 ) {
     if (!model.trim()) throw new Error("Select a local model or enter its model ID in Settings.");
-    const instructions = localTranslationInstructions(request);
     const deadline = AbortSignal.timeout(10 * 60_000);
     const combined = AbortSignal.any([signal, deadline]);
     try {
         const response = await serverFetch(connection, "responses", combined, {
             model,
             instructions,
-            input: request.input,
+            input,
+            ...(direct ? { temperature: 0, reasoning: { effort: "none" } } : {}),
             stream: true,
             store: false,
             max_output_tokens: LOCAL_OUTPUT_TOKENS,
@@ -236,7 +239,7 @@ export async function translateOnServer(
                 "This server did not return a streaming Responses API result. Update the server or choose another one.",
             );
         }
-        await readResponseStream(response.body, onText, combined);
+        return await readResponseStream(response.body, onText, combined);
     } catch (error) {
         if (signal.aborted) throw signal.reason;
         if (deadline.aborted)

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/solid-router";
-import { createUniqueId, Show } from "solid-js";
+import { Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
 import ModelSelector from "./ModelSelector";
 
@@ -10,11 +10,9 @@ export default function LocalModelControls(props: {
 }) {
     const { localModels, translation, basePath, pwa, localOnly } = useAppState();
     const { state } = localModels;
-    const explanationId = createUniqueId();
-    const respelling = () => translation.state.operation === "respell";
     const localEnabled = translation.usesLocalModel;
     function setEnabled(enabled: boolean) {
-        if (localOnly() || respelling() || enabled === state.enabled) return;
+        if (localOnly() || enabled === state.enabled) return;
         translation.setError(null);
         localModels.configure({ enabled });
         if (enabled && state.source === "server" && !state.models.length)
@@ -23,11 +21,7 @@ export default function LocalModelControls(props: {
     return (
         <div class="local-model-controls">
             <Show when={!localOnly()}>
-                <div
-                    class="mode-switch local-mode-switch"
-                    role="group"
-                    aria-label="Translation provider"
-                >
+                <div class="mode-switch local-mode-switch" role="group" aria-label="Model provider">
                     <button
                         aria-pressed={!localEnabled() ? "true" : "false"}
                         onClick={() => setEnabled(false)}
@@ -40,18 +34,11 @@ export default function LocalModelControls(props: {
                     </button>
                     <button
                         aria-pressed={localEnabled() ? "true" : "false"}
-                        disabled={respelling()}
-                        aria-describedby={respelling() ? explanationId : undefined}
                         onClick={() => setEnabled(true)}
                     >
                         Local
                     </button>
                 </div>
-                <Show when={respelling()}>
-                    <p id={explanationId} class="local-model-notice">
-                        Local AI currently supports translation only.
-                    </p>
-                </Show>
             </Show>
             <Show when={localEnabled() || props.animateControls}>
                 <div class="local-model-details" data-expanded={localEnabled() ? "true" : "false"}>
