@@ -1,14 +1,11 @@
 import { createStore } from "solid-js";
-import {
-    DEFAULT_LOCAL_PREFERENCES,
-    loadLocalPreferences,
-    saveLocalPreferences,
-    type LocalModelPreferences,
-} from "@/lib/local-models/config";
-import { listServerModels, translateOnServer } from "@/lib/local-models/server";
-import { validateModelFiles } from "@/lib/local-models/files";
+import { DEFAULT_LOCAL_PREFERENCES, type LocalModelPreferences } from "@sapo/browser-ai/config";
+import { validateModelFiles } from "@sapo/browser-ai/files";
+import { generateOnServer, listServerModels } from "@sapo/browser-ai/server";
+import { runLocalTransformation } from "@sapo/browser-ai/transform";
 import type { createBrowserModel } from "@/lib/local-models/browser";
-import type { TranslationRequest } from "@/types/translation";
+import { loadLocalPreferences, saveLocalPreferences } from "@/lib/local-models/config";
+import type { TranslationRequest, TranslationStreamToken } from "@/types/translation";
 
 type BrowserModel = ReturnType<typeof createBrowserModel>;
 interface ModelEntry {
@@ -236,25 +233,44 @@ export function createLocalModelStore(onChange: () => void) {
             state.source === "server"
                 ? `server:${state.baseUrl}:${state.serverModel}`
                 : `browser:${state.browserModel}`,
-        translate: async (
+        transform: async (
             request: TranslationRequest,
             signal: AbortSignal,
-            onText: (text: string) => void,
+            onToken: (token: TranslationStreamToken) => void,
         ) => {
-            if (state.source === "server")
-                return translateOnServer(connection(), state.serverModel, request, signal, onText);
-            if (!state.browserModel || state.loadedModel !== state.browserModel || state.loading)
-                throw new Error("Load the selected browser model first.");
-            const engine = await getBrowser();
-            signal.throwIfAborted();
-            try {
-                await engine.translate(request, signal, onText);
-            } finally {
-                if (!disposed && !engine.isLoaded())
-                    setState((draft) => {
-                        draft.loadedModel = "";
-                    });
+            if (state.source === "server") {
+                const server = connection();
+                const model = state.serverModel;
+                return runLocalTransformation(
+                    request,
+                    (...args) => generateOnServer(server, model, ...args),
+                    signal,
+                    onToken,
+                );
             }
+            return runLocalTransformation(
+                request,
+                async (...args) => {
+                    if (
+                        !state.loadedModel ||
+                        state.loadedModel !== state.browserModel ||
+                        state.loading
+                    )
+                        throw new Error("Load the selected browser model first.");
+                    const engine = await getBrowser();
+                    try {
+                        signal.throwIfAborted();
+                        return await engine.generate(...args);
+                    } finally {
+                        if (!disposed && !engine.isLoaded())
+                            setState((draft) => {
+                                draft.loadedModel = "";
+                            });
+                    }
+                },
+                signal,
+                onToken,
+            );
         },
         dispose: () => {
             disposed = true;

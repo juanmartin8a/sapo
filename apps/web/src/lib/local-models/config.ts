@@ -4,8 +4,6 @@ import {
     type LocalModelPreferences,
 } from "@sapo/browser-ai/config";
 
-export * from "@sapo/browser-ai/config";
-
 const LOCAL_SETTINGS_KEY = "sapo.local-models.v1";
 
 export function loadLocalPreferences(): LocalModelPreferences {

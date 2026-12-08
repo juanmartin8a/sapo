@@ -1,19 +1,24 @@
 import { createMemo, createStore } from "solid-js";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
 import { streamTranslation } from "@/lib/translation-stream";
-import type { MobilePane, TranslationStatus, TranslationRequest } from "@/types/translation";
+import type {
+    MobilePane,
+    TranslationStatus,
+    TranslationRequest,
+    TranslationStreamToken,
+} from "@/types/translation";
 
-interface LocalTranslation {
+interface LocalTransformation {
     enabled: () => boolean;
     identity: () => string;
-    translate: (
+    transform: (
         request: TranslationRequest,
         signal: AbortSignal,
-        onText: (text: string) => void,
+        onToken: (token: TranslationStreamToken) => void,
     ) => Promise<void>;
 }
 
-export function createTranslationStore(local?: LocalTranslation) {
+export function createTranslationStore(local?: LocalTransformation) {
     const [state, setState] = createStore({
         ...DEFAULT_PREFERENCES,
         input: "",
@@ -27,8 +32,8 @@ export function createTranslationStore(local?: LocalTranslation) {
     let activeController: AbortController | null = null;
     let lastRequest: TranslationRequest | null = null;
     let lastProvider = "";
-    const usesLocalModel = () => state.operation === "translate" && Boolean(local?.enabled());
-    const provider = () => (usesLocalModel() ? local!.identity() : "online");
+    const localProvider = () => (local?.enabled() ? local : undefined);
+    const usesLocalModel = () => localProvider() !== undefined;
     const busy = () => state.status === "loading" || state.status === "streaming";
     const characterCount = createMemo(() => Array.from(state.input).length);
     const operationLabel = () =>
@@ -57,8 +62,9 @@ export function createTranslationStore(local?: LocalTranslation) {
             translateThenRespell: state.operation === "respell" && state.translateThenRespell,
             input: state.input,
         };
+        const selectedLocal = localProvider();
         lastRequest = request;
-        lastProvider = provider();
+        lastProvider = selectedLocal?.identity() ?? "online";
         const controller = new AbortController();
         activeController = controller;
         setState((draft) => {
@@ -69,7 +75,7 @@ export function createTranslationStore(local?: LocalTranslation) {
             draft.mobilePane = "output";
         });
         try {
-            const onToken: Parameters<typeof streamTranslation>[2] = (token) => {
+            const onToken = (token: TranslationStreamToken) => {
                 if (activeController !== controller) return;
                 setState((draft) => {
                     draft.status = "streaming";
@@ -78,17 +84,19 @@ export function createTranslationStore(local?: LocalTranslation) {
                     else {
                         draft.displayText +=
                             token.type === "word" ? (token.output ?? "") : (token.value ?? "");
-                        if (token.type === "word" || token.type === "translate")
+                        if (
+                            token.type === "word" ||
+                            token.type === "translate" ||
+                            (token.type === "respell_text" && token.value?.trim())
+                        )
                             draft.mouthTriggerVersion++;
                     }
                 });
             };
-            if (usesLocalModel()) {
-                await local!.translate(request, controller.signal, (value) =>
-                    onToken({ type: "translate", value }),
-                );
+            if (selectedLocal) {
+                await selectedLocal.transform(request, controller.signal, onToken);
             } else {
-                if (!expectedUserId) throw new Error("Sign in to use online translation.");
+                if (!expectedUserId) throw new Error("Sign in to use Online mode.");
                 await streamTranslation(request, controller, onToken, expectedUserId);
             }
             if (activeController === controller)
@@ -157,7 +165,7 @@ export function createTranslationStore(local?: LocalTranslation) {
         isRepeat: () =>
             Boolean(
                 lastRequest &&
-                lastProvider === provider() &&
+                lastProvider === (localProvider()?.identity() ?? "online") &&
                 state.input === lastRequest.input &&
                 state.operation === lastRequest.operation &&
                 state.sourceLanguage === lastRequest.inputLanguage &&

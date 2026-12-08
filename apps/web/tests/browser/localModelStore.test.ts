@@ -17,7 +17,7 @@ const runtime = {
         isLoaded: () => true,
         load: async () => {},
         unload: async () => {},
-        translate: async () => {},
+        generate: async () => "",
     } as ReturnType<typeof createBrowserModel>,
 };
 Object.assign(globalThis, { __sapoLocalTest: runtime });
@@ -127,7 +127,7 @@ test("manual overrides warn only after discovery and remain usable", async (cont
     assert.equal(models.state.serverModel, "manual");
     assert.equal(models.state.error, null);
     let output = "";
-    await models.translate(
+    await models.transform(
         {
             input: "Hello",
             operation: "translate",
@@ -137,7 +137,7 @@ test("manual overrides warn only after discovery and remain usable", async (cont
             translateThenRespell: false,
         },
         new AbortController().signal,
-        (text) => (output += text),
+        (token) => (output += token.value),
     );
     assert.equal(output, "Hola");
     models.configure({ serverModel: "available-model" });
@@ -250,9 +250,35 @@ test("model selection cancels active work and disposal releases files and engine
     assert.ok(unload.mock.callCount() >= 2);
 });
 
+test("browser respelling preserves same-language text before loading a model", async () => {
+    const models = store();
+    models.configure({ enabled: true, source: "browser" });
+    flush();
+    const input = "¿Cómo estás? 🐸";
+    const request = {
+        input,
+        operation: "respell",
+        inputLanguage: "Spanish",
+        targetLanguage: "Spanish",
+        respellLanguage: "Source",
+        translateThenRespell: false,
+    } as const;
+    const signal = new AbortController().signal;
+    const output: string[] = [];
+    await models.transform(request, signal, (token) => {
+        assert.equal(token.type, "respell_text");
+        output.push(token.value ?? "");
+    });
+    assert.deepEqual(output, [input]);
+    await assert.rejects(
+        models.transform({ ...request, targetLanguage: "English" }, signal, () => {}),
+        /Load the selected browser model first/,
+    );
+});
+
 test("a failed browser worker clears the loaded selection so it can be loaded again", async (context) => {
     context.mock.method(runtime.engine, "isLoaded", () => false);
-    context.mock.method(runtime.engine, "translate", async () => {
+    context.mock.method(runtime.engine, "generate", async () => {
         throw new Error("Worker failed");
     });
     const models = store();
@@ -263,7 +289,7 @@ test("a failed browser worker clears the loaded selection so it can be loaded ag
     flush();
     assert.equal(models.state.loadedModel, models.state.browserModel);
     await assert.rejects(
-        models.translate(
+        models.transform(
             {
                 input: "Hello",
                 operation: "translate",

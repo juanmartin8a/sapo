@@ -9,23 +9,23 @@ import {
 import type { JSX } from "@solidjs/web";
 import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { createLocalModelStore } from "@/stores/localModelStore";
-import { LOCAL_INPUT_LIMIT } from "@/lib/local-models/config";
+import { LOCAL_INPUT_LIMIT } from "@sapo/browser-ai/config";
 import { createTranslationStore } from "@/stores/translationStore";
 import { useAuthState } from "./AuthProvider";
 import { loadPreferences, savePreferences } from "@/lib/preferences";
 import { watchPwaThemeColor } from "@/lib/site-theme";
 import { createPwaStore } from "@/stores/pwaStore";
 import { DEFAULT_SUBSCRIPTION_PLAN_LIMITS } from "@/constants/translation";
-import { requiresLocalTranslation, watchRespellAccess } from "./translation-access";
+import { requiresLocalModel } from "./translation-access";
 
 function createAppState(pwa: boolean) {
     const auth = useAuthState();
-    const localOnly = () => requiresLocalTranslation(auth.state);
+    const localOnly = () => requiresLocalModel(auth.state);
     const localModels = createLocalModelStore(() => translation.stopStream());
     const translation = createTranslationStore({
         enabled: () => localOnly() || localModels.state.enabled,
         identity: localModels.identity,
-        translate: localModels.translate,
+        transform: localModels.transform,
     });
     const plan = DEFAULT_SUBSCRIPTION_PLAN_LIMITS.polyglot;
     return {
@@ -54,8 +54,6 @@ const AppContext = createContext<
 export default function AppProvider(props: { children: JSX.Element; pwa?: boolean }) {
     const [preferencesReady, setPreferencesReady] = createSignal(false);
     const app = { ...createAppState(Boolean(props.pwa)), preferencesReady };
-
-    watchRespellAccess(app.localOnly, app.translation);
 
     onSettled(() => {
         app.translation.setPreferences(loadPreferences());

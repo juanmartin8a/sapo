@@ -1,6 +1,6 @@
 import { createUniqueId, For, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
-import { SERVER_PRESETS } from "@/lib/local-models/config";
+import { SERVER_PRESETS } from "@sapo/browser-ai/config";
 import ModelSelector from "@/components/local-models/ModelSelector";
 
 export default function LocalModelSettings() {
@@ -13,8 +13,8 @@ export default function LocalModelSettings() {
             aria-label="Local model configuration"
         >
             <p class="settings-note muted">
-                Translate without a SAPO account using a local server or a model loaded in this
-                browser. Respelling uses Online mode.
+                Translate and respell without a SAPO account using a local server or a model loaded
+                in this browser.
             </p>
             <fieldset class="local-settings-controls" disabled={!preferencesReady()}>
                 <legend class="sr-only">Local model configuration</legend>
@@ -103,7 +103,7 @@ export default function LocalModelSettings() {
                                 {state.loading
                                     ? "Preparing the model. This can take a while."
                                     : state.loadedModel
-                                      ? "Model loaded and ready to translate."
+                                      ? "Model loaded and ready."
                                       : "No browser model is loaded."}
                             </p>
                             <For each={state.browserModels}>
@@ -133,8 +133,8 @@ export default function LocalModelSettings() {
                             </For>
                             <p class="settings-note muted">
                                 Smaller quantized models use less memory. Browser and model support
-                                vary; try CPU mode if automatic loading fails. Once loaded,
-                                translation can run without internet while this page remains open.
+                                vary; try CPU mode if automatic loading fails. Once loaded, Local AI
+                                can run without internet while this page remains open.
                             </p>
                         </div>
                     }
