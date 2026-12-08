@@ -90,7 +90,6 @@ export const reserveSubscriptionQuotaUsageArgs = {
     user_id: v.string(),
     operation: subscriptionUsageOperationValidator,
     input_char_count: v.number(),
-    signup_at_ms: v.optional(v.number()),
     model: v.optional(v.string()),
     now_ms: v.number(),
 };
@@ -248,7 +247,6 @@ export type GetSubscriptionStateByUserIdArgs = ObjectType<
 export const beginSubscriptionStateReconciliationArgs = {
     user_id: v.string(),
     revenuecat_app_user_id: v.string(),
-    signup_at_ms: v.optional(v.number()),
     sync_attempt_id: v.string(),
     now_ms: v.number(),
     lease_duration_ms: v.number(),
@@ -371,7 +369,6 @@ export type ListSubscriptionStatesDueForExpirationReconciliationArgs =
 export const applyReconciledSubscriptionStateArgs = {
     user_id: v.string(),
     revenuecat_app_user_id: v.string(),
-    signup_at_ms: v.optional(v.number()),
     synced_at_ms: v.number(),
     sync_attempt_id: v.string(),
     store_subscription_id_hint: v.optional(v.string()),

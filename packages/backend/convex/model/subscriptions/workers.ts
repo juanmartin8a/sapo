@@ -6,7 +6,6 @@ import {
     FROZEN_QUOTA_PERIOD_RETENTION_MS,
     PENDING_ACTIVE_SIGNAL_TTL_MS,
     SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS,
-    SUBSCRIPTION_PLAN_KEYS,
     SUBSCRIPTION_STATE_RECONCILIATION_LEASE_MS,
     type SubscriptionPlanKey,
 } from "../../constants/subscriptions";
@@ -46,6 +45,7 @@ import {
     getRevenueCatEventsRetentionCutoffMs,
     getSubscriptionAccessExpiresAtMs,
     hasUnexpiredConfirmedSubscriptionPeriod,
+    hasActivePolyglotAccess,
     hasUnexpiredSubscriptionAccess,
     isRevenueCatApiErrorWithStatus,
     resolveRevenueCatAccessExpirationAtMs,
@@ -63,7 +63,7 @@ import {
     expirePendingActiveSignal,
     getActiveUserDeletionUsageEventCountByUserId,
     getActiveRevenueCatEventProcessingForUserDeletionByUserId,
-    getBetterAuthUserCreatedAtMs,
+    betterAuthUserExists,
     getSubscriptionStateByUserId,
     getUserDeletionOperationStateByUserId,
     getUserDeletionSnapshotByUserId,
@@ -104,7 +104,7 @@ type SubscriptionStateRefreshResult =
     | {
           status: "stale_selection";
           revenuecat_app_user_id: string;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           has_active_subscription: boolean;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
@@ -112,7 +112,7 @@ type SubscriptionStateRefreshResult =
     | {
           status: "already_fresh" | "created" | "updated" | "unchanged";
           revenuecat_app_user_id: string;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           has_active_subscription: boolean;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
@@ -120,7 +120,7 @@ type SubscriptionStateRefreshResult =
     | {
           status: "pending_active";
           revenuecat_app_user_id: string;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           has_active_subscription: boolean;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
@@ -130,7 +130,7 @@ type SubscriptionStateRefreshResult =
     | {
           status: "sync_in_progress";
           revenuecat_app_user_id: string;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           has_active_subscription: boolean;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
@@ -149,7 +149,7 @@ type SubscriptionStateRefreshResult =
           revenuecat_app_user_id: string;
           error: string;
           should_block_requests: boolean;
-          plan_key?: SubscriptionPlanKey;
+          plan_key?: SubscriptionPlanKey | null;
           has_active_subscription?: boolean;
           last_synced_at_ms?: number;
           billing_cycle_end_at_ms?: number;
@@ -158,7 +158,7 @@ type SubscriptionStateRefreshResult =
     | {
           status: "rate_limited";
           revenuecat_app_user_id: string;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           has_active_subscription: boolean;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
@@ -202,11 +202,9 @@ function canServeActiveSubscriptionStateForUsage(
 ) {
     return Boolean(
         state &&
-        state.plan_key === SUBSCRIPTION_PLAN_KEYS.POLYGLOT &&
-        state.has_active_subscription === true &&
         Number.isFinite(state.last_synced_at_ms) &&
         state.last_synced_at_ms > 0 &&
-        hasUnexpiredSubscriptionAccess(state, nowMs)
+        hasActivePolyglotAccess(state, nowMs)
     );
 }
 
@@ -872,6 +870,7 @@ async function reconcileSubscriptionStateFromRevenueCat(
         revenuecat_event_at_ms?: number;
         allow_user_deletion_in_progress?: boolean;
         client_observed_active?: boolean;
+        refresh_client_subscription?: boolean;
         use_confirmed_state_while_activation_pending?: boolean;
         clear_pending_active_signal?: boolean;
         schedule_pending_activation?: boolean;
@@ -951,6 +950,7 @@ async function reconcileSubscriptionStateFromRevenueCat(
 
     if (
         !args.force &&
+        args.refresh_client_subscription !== true &&
         existingState &&
         shouldUseExistingStateForObservedSubscription(
             existingState,
@@ -1017,9 +1017,9 @@ async function reconcileSubscriptionStateFromRevenueCat(
     }
 
     try {
-        const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, args.user_id);
+        const userExists = await betterAuthUserExists(ctx, args.user_id);
 
-        if (!betterAuthUser.exists) {
+        if (!userExists) {
             return {
                 status: "user_missing",
                 revenuecat_app_user_id: revenueCatAppUserId,
@@ -1033,9 +1033,6 @@ async function reconcileSubscriptionStateFromRevenueCat(
         const beginArgs = {
             user_id: args.user_id,
             revenuecat_app_user_id: revenueCatAppUserId,
-            ...(typeof betterAuthUser.created_at_ms === "number"
-                ? { signup_at_ms: betterAuthUser.created_at_ms }
-                : {}),
             sync_attempt_id: syncAttemptId,
             now_ms: leaseNowMs,
             lease_duration_ms: SUBSCRIPTION_STATE_RECONCILIATION_LEASE_MS,
@@ -1083,7 +1080,7 @@ async function reconcileSubscriptionStateFromRevenueCat(
             return {
                 status: "stale_selection",
                 revenuecat_app_user_id: revenueCatAppUserId,
-                plan_key: existingState?.plan_key ?? SUBSCRIPTION_PLAN_KEYS.FREE,
+                plan_key: existingState?.plan_key ?? null,
                 has_active_subscription: existingState?.has_active_subscription ?? false,
                 last_synced_at_ms: existingState?.last_synced_at_ms ?? 0,
                 ...(typeof existingState?.billing_cycle_end_at_ms === "number"
@@ -1247,7 +1244,7 @@ async function reconcileSubscriptionStateFromRevenueCat(
 
         const applyResult: {
             status: "created" | "updated" | "unchanged" | "pending_active";
-            plan_key: SubscriptionPlanKey;
+            plan_key: SubscriptionPlanKey | null;
             has_active_subscription: boolean;
             last_synced_at_ms: number;
             billing_cycle_end_at_ms?: number;
@@ -1262,9 +1259,6 @@ async function reconcileSubscriptionStateFromRevenueCat(
             {
                 user_id: args.user_id,
                 revenuecat_app_user_id: revenueCatAppUserId,
-                ...(typeof betterAuthUser.created_at_ms === "number"
-                    ? { signup_at_ms: betterAuthUser.created_at_ms }
-                    : {}),
                 synced_at_ms: applyAtMs,
                 sync_attempt_id: syncAttemptId,
                 ...(args.store_subscription_id_hint
@@ -1640,7 +1634,7 @@ export async function processRevenueCatWebhookEventById(
 
 export async function reconcileObservedSubscriptionStateHandler(
     ctx: ActionCtx,
-    args: { user_id: string; observed_active: boolean }
+    args: { user_id: string; observed_active: boolean; refresh?: boolean }
 ) {
     const nowMs = Date.now();
 
@@ -1649,6 +1643,7 @@ export async function reconcileObservedSubscriptionStateHandler(
         force: false,
         now_ms: nowMs,
         client_observed_active: args.observed_active,
+        refresh_client_subscription: args.refresh,
         reconciliation_read: "active_entitlements_first",
         ...(args.observed_active
             ? {
@@ -2006,9 +2001,9 @@ export async function finalizeDeletedUserDataHandler(
         const preservedQuotaPeriodId = deletionContext.has_active_subscription
             ? deletionContext.preserved_quota_period_id
             : undefined;
-        const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, args.user_id);
+        const userExists = await betterAuthUserExists(ctx, args.user_id);
 
-        if (betterAuthUser.exists) {
+        if (userExists) {
             const elapsedAuthDeleteWaitMs = nowMs - acquiredOperation.operation.started_at_ms;
             const authDeleteWaitStatus = resolveUserDeletionAuthDeleteWaitStatus({
                 elapsed_ms: elapsedAuthDeleteWaitMs,
@@ -2486,9 +2481,9 @@ export const recoverAuthDeleteDeadLetterUserDeletions = async (ctx: ActionCtx) =
 
         for (const deadLetterOperation of deadLetterOperations) {
             try {
-                const betterAuthUser = await getBetterAuthUserCreatedAtMs(ctx, deadLetterOperation.user_id);
+                const userExists = await betterAuthUserExists(ctx, deadLetterOperation.user_id);
 
-                if (betterAuthUser.exists) {
+                if (userExists) {
                     results.push({
                         user_id: deadLetterOperation.user_id,
                         status: "auth_still_exists",

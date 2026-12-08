@@ -1,8 +1,10 @@
 import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
 import { listServerModels } from "@sapo/browser-ai/server";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/client-core/translation-stream";
 import { errorMessage, type Account, type BrowserModelState, type Operation } from "./messages";
 import {
     cloudConfigured,
+    combinedRespellLanguages,
     getPreferences,
     getServerKey,
     outputLanguages,
@@ -108,8 +110,8 @@ function renderProvider() {
     online.setAttribute("aria-pressed", String(!enabled));
     local.setAttribute("aria-pressed", String(enabled));
     providerDescription.textContent = enabled
-        ? `${modelSource === "browser" ? "Browser model" : serverModel || "Local server"} · Translation only`
-        : "Translation and pronunciation respelling use your SAPO account.";
+        ? `${modelSource === "browser" ? "Browser model" : serverModel || "Local server"} · Translation and respelling`
+        : SUBSCRIPTION_REQUIRED_MESSAGE;
     serverForm.hidden = modelSource !== "server";
     element("browser-model").hidden = modelSource !== "browser";
     if (modelSource === "browser") void refreshBrowserStatus();
@@ -134,6 +136,10 @@ function renderRespellDefaults(translateThenRespell: boolean) {
     translateFirst.checked = translateThenRespell;
     element("respell-target-row").hidden = !translateThenRespell;
     element("respell-label").textContent = translateThenRespell ? "Respell:" : "Target:";
+    options(respell, translateThenRespell ? combinedRespellLanguages : outputLanguages);
+    respell.value = translateThenRespell
+        ? preferences.combinedRespellLanguage
+        : preferences.respellLanguage;
 }
 
 function apply(patch: Parameters<typeof savePreferences>[0]) {
@@ -222,11 +228,9 @@ async function initialize() {
     preferences = await getPreferences();
     renderAppearance(preferences.theme);
     options(target, outputLanguages);
-    options(respell, outputLanguages);
     options(respellTarget, outputLanguages);
     presets.replaceChildren(...SERVER_PRESETS.map((preset) => new Option(preset.name, preset.id)));
     target.value = preferences.targetLanguage;
-    respell.value = preferences.respellLanguage;
     respellTarget.value = preferences.respellTargetLanguage;
     renderRespellDefaults(preferences.translateThenRespell);
     localSource.value = preferences.local.source;
@@ -245,7 +249,13 @@ async function initialize() {
     translateDefaults.addEventListener("click", () => selectDefaults("translate"));
     respellDefaults.addEventListener("click", () => selectDefaults("respell"));
     target.addEventListener("change", () => change({ targetLanguage: target.value }));
-    respell.addEventListener("change", () => change({ respellLanguage: respell.value }));
+    respell.addEventListener("change", () =>
+        change(
+            translateFirst.checked
+                ? { combinedRespellLanguage: respell.value }
+                : { respellLanguage: respell.value },
+        ),
+    );
     respellTarget.addEventListener("change", () =>
         change({ respellTargetLanguage: respellTarget.value }),
     );

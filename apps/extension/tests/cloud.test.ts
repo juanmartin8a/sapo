@@ -80,6 +80,7 @@ test("online respelling assembles the pronunciation output", async () => {
 });
 
 test("Translate first sends both languages and keeps only the pronunciation", async () => {
+    const preview: string[] = [];
     const result = await transformOnline(
         {
             ...request,
@@ -89,8 +90,12 @@ test("Translate first sends both languages and keeps only the pronunciation", as
             translateThenRespell: true,
         },
         new AbortController(),
+        (token) => {
+            if (token.type === "translation_preview" && token.value) preview.push(token.value);
+        },
     );
     expect(result).toBe("Bohn-zhoor");
+    expect(preview).toEqual(["Bonjour"]);
 });
 
 test("a partial stream with no completion marker cannot become an edit", async () => {

@@ -57,7 +57,7 @@ export default function LocalModelDropdown() {
                 type="button"
                 class="model-dropdown-trigger"
                 popovertarget={id}
-                aria-label="Translation models"
+                aria-label="Models"
                 aria-haspopup="dialog"
                 aria-controls={id}
                 aria-expanded={open() ? "true" : "false"}
@@ -81,7 +81,7 @@ export default function LocalModelDropdown() {
                 id={id}
                 class="model-dropdown-panel"
                 popover="auto"
-                aria-label="Translation models"
+                aria-label="Models"
                 aria-modal="false"
             >
                 <LocalModelControls

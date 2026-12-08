@@ -3,9 +3,9 @@ import { describe, expect, it } from "@jest/globals";
 import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
 
 describe("input limits", () => {
-    it("keeps entitlement loading distinct from free access", () => {
+    it("exposes no cloud input allowance before active access is confirmed", () => {
         expect(getInputLimit("translate", null)).toBeNull();
-        expect(getInputLimit("translate", false)).toBe(500);
+        expect(getInputLimit("translate", false)).toBeNull();
         expect(getInputLimit("respell", false)).toBeNull();
     });
 

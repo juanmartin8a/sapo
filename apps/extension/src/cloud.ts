@@ -1,5 +1,8 @@
 import { decodeJwt } from "jose";
-import { runTranslationStream } from "@sapo/client-core/translation-stream";
+import {
+    runTranslationStream,
+    type TranslationStreamToken,
+} from "@sapo/client-core/translation-stream";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { cloudConfigured, convexSite, website } from "./settings";
 import type { Account } from "./messages";
@@ -34,7 +37,7 @@ export async function getAccount(): Promise<Account | null> {
 export async function transformOnline(
     request: TranslationRequest,
     controller: AbortController,
-    onToken?: () => void,
+    onToken?: (token: TranslationStreamToken) => void,
 ) {
     let output = "";
     let streamError = "";
@@ -50,7 +53,7 @@ export async function transformOnline(
         {
             isActive: () => !signal.aborted,
             onToken: (token) => {
-                onToken?.();
+                onToken?.(token);
                 if (token.type !== "translation_preview") {
                     output += token.type === "word" ? (token.output ?? "") : (token.value ?? "");
                 }

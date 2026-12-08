@@ -25,8 +25,10 @@ ordinary HTTP(S) page.
 **Translate** and **Respell** run using the toolbar's **Defaults**. Use the
 toggle under **Defaults** to switch between the two sets of options. In
 **Respell**, turn on **Translate first** to choose a translation target
-and the language for the respelling. Click or tap a highlight, or focus it and
-press Enter, to change its options and use the arrow to run the operation again.
+and the language for the respelling. Choose **Source** to respell in the original
+language. The selection popup shows the translation preview. Click or tap a
+highlight, or focus it and press Enter, to change its options and use the arrow
+to run the operation again.
 Those changes apply to that highlight. SAPO reuses completed results when
 switching modes or options until the page is refreshed, navigated away from,
 or closed.
@@ -35,17 +37,18 @@ or closed.
 
 - **Online** uses the account signed in to the SAPO website in the same Chrome
   profile. The popup opens the website for sign-in and account management.
-  Online requests use the existing Convex deployment for access and quota.
+  Online requires an active Polyglot subscription. The existing Convex
+  deployment checks access and quota.
+- **Local** supports Translate, Respell, and Translate & Respell up to 2,000
+  Unicode characters per request. It works while signed out.
 - **Local server** uses the selected model's streaming Responses API. Configure
   the server in **Settings → Local AI**, grant Chrome access to that origin,
   then choose a model or enter its ID. Optional API keys live in browser-session
-  memory. Local translation works while signed out.
+  memory.
 - **Browser model** uses a GGUF loaded from **Manage GGUF model** in the
-  popup. Choose Automatic or CPU, load the model, and select **Use for
-  translation**. The model remains in memory after closing the settings page.
+  popup. Choose Automatic or CPU, load the model, and select **Use this model**.
+  The model remains in memory after closing the settings page.
   Unload it in the manager to release its resources.
-- Respelling uses **Online**. When **Local** is selected, switch to **Online**
-  before requesting a new respelling.
 
 The build uses `VITE_CONVEX_SITE_URL` from the environment or the public value
 in `apps/web/.env.local`. Set `SAPO_EXTENSION_WEBSITE_URL` to the origin you

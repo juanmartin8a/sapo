@@ -41,7 +41,7 @@ const scrollUp = () => scroll().props.onScroll({ nativeEvent: {
 beforeEach(() => {
     useTranslationStore.setState({ displayText: 'Previous long response', translationPreview: '',
         isCombinedResponse: false, activeStreamId: null, isStreaming: false,
-        mouthTriggerVersion: 0, streamStartVersion: 0, streamError: false });
+        mouthTriggerVersion: 0, streamStartVersion: 0, streamError: null });
     act(() => { renderer = create(<Translate />); });
     jest.clearAllMocks();
 });

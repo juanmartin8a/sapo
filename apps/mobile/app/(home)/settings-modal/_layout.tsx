@@ -66,9 +66,19 @@ export default function SettingsModalLayout() {
                 options={{
                     title: SETTINGS_ROUTES.SUBSCRIPTION.title,
                     headerBackButtonDisplayMode: "minimal",
-                    headerRight: () => null,
                 }}
-            />
+            >
+                {isIOS && (
+                    <Stack.Toolbar placement="right">
+                        <Stack.Toolbar.Button
+                            accessibilityLabel="Close"
+                            icon="xmark"
+                            onPress={handleDismiss}
+                            tintColor={settingsColors.primaryText}
+                        />
+                    </Stack.Toolbar>
+                )}
+            </Stack.Screen>
         </Stack>
     );
 }

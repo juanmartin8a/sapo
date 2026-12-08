@@ -165,5 +165,5 @@ a live destination or enable checkout before implementing customer mapping,
 durable deduplication, and shared entitlement reconciliation.
 
 Tests cover OAuth exchange, preferences, worker scope, Stripe signatures, database
-behavior, and content preservation. Live sign-in and paid/free translation require
-allowed origins and corresponding accounts for acceptance testing.
+behavior, and content preservation. Live acceptance testing requires allowed origins, an active Polyglot account for
+online translation, and an unsubscribed account to verify the subscription prompt.

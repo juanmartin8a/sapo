@@ -6,6 +6,7 @@ export type Operation = TranslationRequest["operation"];
 export type LanguagePreferences = Pick<TranslationRequest, "targetLanguage" | "respellLanguage">;
 export type SelectionDefaults = LanguagePreferences & {
     respellTargetLanguage: string;
+    combinedRespellLanguage: string;
     translateThenRespell: boolean;
 };
 export type SelectionContext = { theme: Theme; provider: string };
@@ -33,8 +34,12 @@ export type TransformMessage =
     | { type: "heartbeat" };
 
 export type TransformResult =
-    { type: "complete"; output: string } | { type: "error"; message: string };
-export type TransformReply = TransformResult | { type: "stoppable" };
+    ({ type: "complete" } & TransformOutput) | { type: "error"; message: string };
+export type TransformOutput = { output: string; preview?: string };
+export type TransformReply =
+    | TransformResult
+    | { type: "stoppable" }
+    | { type: "preview"; value: string };
 
 export interface Account {
     name: string;

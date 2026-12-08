@@ -5,7 +5,7 @@ import { SUBSCRIPTION_PLAN_KEYS } from "../constants/subscriptions";
 import { getSubscriptionStateByUserId } from "./subscriptions/componentApi";
 import {
     getSubscriptionAccessExpiresAtMs,
-    hasUnexpiredSubscriptionAccess,
+    hasActivePolyglotAccess,
     type CurrentSubscriptionState,
 } from "./subscriptions/revenueCatApi";
 
@@ -23,7 +23,7 @@ export function resolveCurrentSubscriptionStatus(
         | undefined,
     nowMs: number
 ) {
-    const hasActiveSubscription = hasUnexpiredSubscriptionAccess(state, nowMs);
+    const hasActiveSubscription = hasActivePolyglotAccess(state, nowMs);
     const isActivating =
         state?.has_active_subscription !== true &&
         !hasActiveSubscription &&
@@ -37,7 +37,7 @@ export function resolveCurrentSubscriptionStatus(
               ? ("activating" as const)
               : ("inactive" as const),
         has_active_subscription: hasActiveSubscription,
-        plan_key: hasActiveSubscription ? state!.plan_key : SUBSCRIPTION_PLAN_KEYS.FREE,
+        plan_key: hasActiveSubscription ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null,
     };
 }
 

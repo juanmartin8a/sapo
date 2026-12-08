@@ -12,8 +12,8 @@
         <main>
             <h1>Local AI</h1>
             <p class="description">
-                Import a GGUF model for translation. Pick all shards if the model has multiple
-                files. The loaded model stays in memory for this browser session.
+                Import a GGUF model for translation and respelling. Pick all shards if the model
+                has multiple files. The loaded model stays in memory for this browser session.
             </p>
             <form id="browser-form">
                 <label
@@ -29,7 +29,7 @@
                 <div class="buttons">
                     <button type="submit" id="load" class="primary" disabled>Load model</button>
                     <button type="button" id="unload" disabled>Unload model</button>
-                    <button type="button" id="use" disabled>Use for translation</button>
+                    <button type="button" id="use" disabled>Use this model</button>
                 </div>
             </form>
             <p class="status" id="status" role="status"></p>

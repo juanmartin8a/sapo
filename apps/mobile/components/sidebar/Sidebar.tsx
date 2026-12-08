@@ -28,6 +28,7 @@ import { useAuthState } from '@/providers/AuthStateProvider';
 import { triggerErrorHaptic, triggerLightImpactHaptic, triggerSelectionHaptic } from '@/lib/haptics';
 import { UI_DISABLED_OPACITY } from '@/constants/ui';
 import useSubscriptionAccess from '@/hooks/useSubscriptionAccess';
+import useSubscriptionPrompt from '@/hooks/useSubscriptionPrompt';
 
 type SidebarProps = {
     translationX: SharedValue<number>;
@@ -39,11 +40,11 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const { status: authStatus } = useAuthState();
-    const isAuthenticatedUser = authStatus === 'authenticated';
     const {
-        hasActiveSubscription,
+        onlineAccessBlockReason,
         isConfirmedInactive: isSubscriptionInactive,
     } = useSubscriptionAccess();
+    const showSubscriptionPrompt = useSubscriptionPrompt();
     const singleScreen = usePagerStore((state) => state.singleScreen);
     const setSingleScreen = usePagerStore((state) => state.setSingleScreen);
     const operation = useTransformationOperationStore((state) => state.operation);
@@ -72,7 +73,8 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
     const isLocalModelBusy = isSelectedLocalModelLoading ||
         isLocalModelRefreshing ||
         deletingLocalModelId !== null;
-    const canUseRespell = hasActiveSubscription === true;
+    const canUseOnlineFeatures = onlineAccessBlockReason === null;
+    const shouldUseLocalOnly = authStatus === 'signed_out' || isSubscriptionInactive;
     const shouldShowLoadModelButton = isLocalModelDownloaded && !isLocalModelLoaded;
     const respellLanguage = useLanguageSelectionStore(state => state.respellLanguage);
     const selectedIndex0 = useLanguageSelectionStore(state => state.selectedIndex0);
@@ -157,35 +159,15 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
             return;
         }
 
-        if (canUseRespell) {
-            triggerSelectionHaptic();
-            setOperation('respell');
+        if (onlineAccessBlockReason) {
+            triggerErrorHaptic();
+            showSubscriptionPrompt('respell', onlineAccessBlockReason);
             return;
         }
 
-        triggerErrorHaptic();
-
-        if (hasActiveSubscription === null) {
-            Alert.alert(
-                "Checking subscription",
-                "Please wait a moment while SAPO confirms your subscription."
-            );
-            return;
-        }
-
-        const title = isAuthenticatedUser
-            ? "Subscription required"
-            : "Sign in required";
-
-        const message = isAuthenticatedUser
-            ? "Respell is more expensive to run, so it cannot be included for free."
-            : "Respell is available to signed-in users with an active subscription.";
-
-        Alert.alert(
-            title,
-            message
-        );
-    }, [canUseRespell, hasActiveSubscription, isAuthenticatedUser, operation, setOperation]);
+        triggerSelectionHaptic();
+        setOperation('respell');
+    }, [onlineAccessBlockReason, operation, setOperation, showSubscriptionPrompt]);
 
     const handleInputLanguagePress = useCallback(() => {
         requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.INPUT_LANGUAGE);
@@ -200,19 +182,15 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
     }, [refreshLocalModelStatus]);
 
     useEffect(() => {
-        if (
-            (authStatus === 'signed_out' || isSubscriptionInactive) &&
-            operation === 'respell'
-        ) {
+        if (!shouldUseLocalOnly) return;
+
+        if (operation === 'respell') {
             setOperation('translate');
         }
-    }, [authStatus, isSubscriptionInactive, operation, setOperation]);
-
-    useEffect(() => {
-        if (authStatus === 'signed_out' && !isLocalModelEnabled) {
+        if (!isLocalModelEnabled) {
             setLocalModelEnabled(true);
         }
-    }, [authStatus, isLocalModelEnabled, setLocalModelEnabled]);
+    }, [isLocalModelEnabled, operation, setLocalModelEnabled, setOperation, shouldUseLocalOnly]);
 
     const animatedStyle = useAnimatedStyle(() => {
         return {
@@ -263,14 +241,14 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                             style={[
                                 styles.operationOption,
                                 operation === 'respell' && styles.operationOptionActive,
-                                !canUseRespell && styles.operationOptionDisabled,
+                                !canUseOnlineFeatures && styles.operationOptionDisabled,
                             ]}
                         >
                             <Text
                                 style={[
                                     styles.operationOptionText,
                                     operation === 'respell' && styles.operationOptionTextActive,
-                                    !canUseRespell && styles.operationOptionTextDisabled,
+                                    !canUseOnlineFeatures && styles.operationOptionTextDisabled,
                                 ]}
                             >
                                 Respell
@@ -351,7 +329,7 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                         layout={LinearTransition.duration(220)}
                         style={styles.localModelContainer}
                     >
-                        {isAuthenticatedUser && (
+                        {canUseOnlineFeatures && (
                             <View style={styles.localModeToggleContainer}>
                                 <TouchableOpacity
                                     onPress={handleSelectOnlineMode}
@@ -399,7 +377,7 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                         )}
                         <View style={[
                             styles.localModelSelectorContainer,
-                            !isAuthenticatedUser && styles.localModelSelectorContainerNoToggle,
+                            !canUseOnlineFeatures && styles.localModelSelectorContainerNoToggle,
                         ]}>
                             <Text style={styles.localModelSelectorLabel}>Local model:</Text>
                             <TouchableOpacity

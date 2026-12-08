@@ -1,7 +1,14 @@
 import { createBrowserModel } from "@sapo/browser-ai/browser";
 import { validateModelFiles } from "@sapo/browser-ai/files";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import { EMPTY_MODEL, MODEL_CHANNEL, errorMessage, type BrowserModelState } from "./messages";
+import { transformLocal } from "./local";
+import {
+    EMPTY_MODEL,
+    MODEL_CHANNEL,
+    errorMessage,
+    type BrowserModelState,
+    type TransformResult,
+} from "./messages";
 
 const channel = new BroadcastChannel(MODEL_CHANNEL);
 const model = createBrowserModel(chrome.runtime.getURL("wllama.wasm"));
@@ -16,7 +23,12 @@ function update(next: BrowserModelState) {
 
 function cancel() {
     loading?.abort();
-    for (const request of requests.values()) request.abort();
+    cancelRequests();
+}
+
+function cancelRequests() {
+    for (const request of requests.values())
+        request.abort(new Error("The browser model changed. Try again."));
 }
 
 async function load(input: File[], acceleration: "auto" | "cpu") {
@@ -29,6 +41,7 @@ async function load(input: File[], acceleration: "auto" | "cpu") {
     try {
         const files = await validateModelFiles(input);
         controller.signal.throwIfAborted();
+        cancelRequests();
         await model.load(files, acceleration, controller.signal);
         controller.signal.throwIfAborted();
         update({ status: "ready", label });
@@ -46,19 +59,20 @@ async function load(input: File[], acceleration: "auto" | "cpu") {
     }
 }
 
-async function translate(id: string, request: TranslationRequest) {
+async function transform(id: string, request: TranslationRequest): Promise<TransformResult> {
     if (state.status !== "ready")
         throw new Error("Load a GGUF model from SAPO → Settings → Local AI.");
     const current = state;
     const controller = new AbortController();
     requests.set(id, controller);
     try {
-        let output = "";
-        await model.translate(request, controller.signal, (value) => {
-            output += value;
+        const result = await transformLocal(request, model.generate, controller.signal, (value) => {
+            void chrome.runtime
+                .sendMessage({ type: "engine:preview", id, value })
+                .catch(() => undefined);
         });
         controller.signal.throwIfAborted();
-        return { type: "complete", output };
+        return { type: "complete", ...result };
     } finally {
         requests.delete(id);
         if (state === current && !model.isLoaded()) {
@@ -93,11 +107,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         case "engine:cancel":
             requests.get(message.id)?.abort();
             return;
-        case "engine:translate":
-            void translate(message.id, message.request).then(respond, (error: unknown) => {
+        case "engine:transform":
+            void transform(message.id, message.request).then(respond, (error: unknown) => {
                 respond({
                     type: "error",
-                    message: errorMessage(error, "Local translation failed."),
+                    message: errorMessage(error, "Couldn’t finish the local request."),
                 });
             });
             return true;

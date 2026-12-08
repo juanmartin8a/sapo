@@ -41,6 +41,7 @@ describe("subscription reconciliation client", () => {
             body: JSON.stringify({
                 expected_user_id: "user_1",
                 observed_active: true,
+                accepts_null_plan_key: true,
             }),
         });
     });
@@ -66,7 +67,7 @@ describe("subscription reconciliation client", () => {
             status: "inactive",
             subscription: {
                 has_active_subscription: false,
-                plan_key: "free",
+                plan_key: null,
             },
         }), { status: 200 }));
         await expect(first).resolves.toMatchObject({ status: "inactive" });
@@ -109,7 +110,7 @@ describe("subscription reconciliation client", () => {
             status: "inactive",
             subscription: {
                 has_active_subscription: false,
-                plan_key: "free",
+                plan_key: null,
             },
         }), { status: 200 }));
         await expect(inactive).resolves.toMatchObject({ status: "inactive" });

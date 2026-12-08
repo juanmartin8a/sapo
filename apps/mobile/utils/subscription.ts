@@ -1,6 +1,24 @@
 import type { AuthStatus } from "@/utils/auth";
 import type { SubscriptionStatus } from "@/stores/subscriptionStatusStore";
 
+export type OnlineAccessBlockReason =
+    | "checking"
+    | "activating"
+    | "sign-in"
+    | "subscription-required";
+
+export function getOnlineAccessBlockReason(
+    authStatus: AuthStatus,
+    hasActiveSubscription: boolean | null,
+    isActivating: boolean
+): OnlineAccessBlockReason | null {
+    if (authStatus === "checking") return "checking";
+    if (authStatus === "signed_out") return "sign-in";
+    if (hasActiveSubscription === true) return null;
+    if (isActivating) return "activating";
+    return hasActiveSubscription === null ? "checking" : "subscription-required";
+}
+
 export function getEffectiveSubscriptionStatus(args: {
     authStatus: AuthStatus;
     userId: string | null;

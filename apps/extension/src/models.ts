@@ -69,7 +69,7 @@ async function initialize() {
                 acceleration: acceleration.value === "cpu" ? "cpu" : "auto",
             },
         })
-            .then(() => message("Browser model selected for translation."))
+            .then(() => message("Browser model selected."))
             .catch(fail);
     });
 }

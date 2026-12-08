@@ -14,6 +14,7 @@ export const website = SAPO_WEBSITE_ORIGIN;
 export const convexSite = SAPO_CONVEX_SITE_ORIGIN;
 export const cloudConfigured = new URL(convexSite).hostname !== "convex.invalid";
 export const outputLanguages = Object.values(languages);
+export const combinedRespellLanguages = ["Source", ...outputLanguages];
 export type Theme = "system" | "light" | "dark";
 
 export interface Preferences extends SelectionDefaults {
@@ -26,26 +27,38 @@ function readLanguage(value: unknown, choices: readonly string[], fallback: stri
 }
 
 export function readLanguages(
-    values?: Partial<LanguagePreferences>,
-    defaults: LanguagePreferences = {
-        targetLanguage: languages[1],
-        respellLanguage: languages[1],
-    },
+    values: Partial<LanguagePreferences> | undefined,
+    defaults: SelectionDefaults,
+    translateThenRespell: boolean,
 ): LanguagePreferences {
     return {
-        targetLanguage: readLanguage(values?.targetLanguage, outputLanguages, defaults.targetLanguage),
-        respellLanguage: readLanguage(values?.respellLanguage, outputLanguages, defaults.respellLanguage),
+        targetLanguage: readLanguage(
+            values?.targetLanguage,
+            outputLanguages,
+            translateThenRespell ? defaults.respellTargetLanguage : defaults.targetLanguage,
+        ),
+        respellLanguage: readLanguage(
+            values?.respellLanguage,
+            translateThenRespell ? combinedRespellLanguages : outputLanguages,
+            translateThenRespell ? defaults.combinedRespellLanguage : defaults.respellLanguage,
+        ),
     };
 }
 
 export function readSelectionDefaults(values?: Partial<SelectionDefaults>): SelectionDefaults {
-    const languages = readLanguages(values);
+    const targetLanguage = readLanguage(values?.targetLanguage, outputLanguages, languages[1]);
     return {
-        ...languages,
+        targetLanguage,
+        respellLanguage: readLanguage(values?.respellLanguage, outputLanguages, languages[1]),
         respellTargetLanguage: readLanguage(
             values?.respellTargetLanguage,
             outputLanguages,
-            languages.targetLanguage,
+            targetLanguage,
+        ),
+        combinedRespellLanguage: readLanguage(
+            values?.combinedRespellLanguage ?? values?.respellLanguage,
+            combinedRespellLanguages,
+            "Source",
         ),
         translateThenRespell: values?.translateThenRespell === true,
     };

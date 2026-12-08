@@ -1,11 +1,10 @@
 import type { ActionCtx } from "../../_generated/server";
 import { POST_OPTIONS_METHODS } from "../../constants/http";
-import {
-    SUBSCRIPTION_PLAN_KEYS,
-    type SubscriptionPlanKey,
-} from "../../constants/subscriptions";
+import { SUBSCRIPTION_PLAN_KEYS } from "../../constants/subscriptions";
 import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
 import { reconcileObservedSubscriptionStateHandler } from "../subscriptions/workers";
+import { getSubscriptionStateByUserId } from "../subscriptions/componentApi";
+import { hasActivePolyglotAccess } from "../subscriptions/revenueCatApi";
 import { buildCorsResponseHeaders } from "./cors";
 import {
     handleCorsOptionsRequest,
@@ -30,16 +29,6 @@ function jsonResponse(
     extraHeaders?: Record<string, string>
 ) {
     return buildJsonResponse(request, status, payload, responseHeaders, extraHeaders);
-}
-
-function publicSubscriptionState(result: {
-    has_active_subscription?: boolean;
-    plan_key?: SubscriptionPlanKey;
-}) {
-    return {
-        has_active_subscription: result.has_active_subscription === true,
-        plan_key: result.plan_key ?? SUBSCRIPTION_PLAN_KEYS.FREE,
-    };
 }
 
 export async function handleSubscriptionReconciliationOptionsRequest(
@@ -95,11 +84,21 @@ export async function handleSubscriptionReconciliationRequest(
     }
 
     let result: Awaited<ReturnType<typeof reconcileObservedSubscriptionStateHandler>>;
+    let hasActiveSubscription = false;
     try {
         result = await reconcileObservedSubscriptionStateHandler(ctx, {
             user_id: auth.userId,
             observed_active: requestBody.observed_active,
+            refresh: requestBody.refresh === true,
         });
+        if (
+            result.status !== "refresh_failed" &&
+            result.status !== "rate_limited" &&
+            "has_active_subscription" in result && result.has_active_subscription
+        ) {
+            const state = await getSubscriptionStateByUserId(ctx, auth.userId);
+            hasActiveSubscription = hasActivePolyglotAccess(state, Date.now());
+        }
     } catch (error) {
         console.error("Subscription reconciliation failed", error);
         return jsonResponse(request, 503, {
@@ -139,43 +138,35 @@ export async function handleSubscriptionReconciliationRequest(
         });
     }
 
-    if (result.status === "pending_active") {
-        if (result.has_active_subscription) {
-            return jsonResponse(request, 200, {
-                ok: true,
-                status: "active",
-                subscription: publicSubscriptionState(result),
-            });
-        }
+    const subscription = {
+        has_active_subscription: hasActiveSubscription,
+        // Older mobile builds require the legacy value to parse inactive purchase responses.
+        plan_key: hasActiveSubscription
+            ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT
+            : requestBody.accepts_null_plan_key === true ? null : "free",
+    };
 
+    if (!hasActiveSubscription && result.status === "pending_active") {
         return jsonResponse(request, 202, {
             ok: true,
             status: "activating",
-            subscription: publicSubscriptionState(result),
+            subscription,
             retry_at_ms: result.pending_active_expires_at_ms,
         });
     }
 
-    if (result.status === "sync_in_progress") {
-        if (result.has_active_subscription) {
-            return jsonResponse(request, 200, {
-                ok: true,
-                status: "active",
-                subscription: publicSubscriptionState(result),
-            });
-        }
-
+    if (!hasActiveSubscription && result.status === "sync_in_progress") {
         return jsonResponse(request, 202, {
             ok: true,
             status: "reconciling",
-            subscription: publicSubscriptionState(result),
+            subscription,
             retry_at_ms: result.retry_at_ms,
         });
     }
 
     return jsonResponse(request, 200, {
         ok: true,
-        status: result.has_active_subscription ? "active" : "inactive",
-        subscription: publicSubscriptionState(result),
+        status: hasActiveSubscription ? "active" : "inactive",
+        subscription,
     });
 }

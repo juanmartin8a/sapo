@@ -7,9 +7,10 @@ import {
     type SelectionContext,
     type SelectionDefaults,
     type TransformMessage,
+    type TransformOutput,
     type TransformReply,
 } from "./messages";
-import { outputLanguages } from "./settings";
+import { combinedRespellLanguages, outputLanguages } from "./settings";
 import { options, send } from "./ui";
 
 interface SelectionPiece {
@@ -38,12 +39,13 @@ interface Passage {
     input: string;
     marks: Mark[];
     resultAnchor: HTMLElement;
-    results: Map<string, string>;
+    results: Map<string, TransformOutput>;
     mode: Mode;
     defaults?: SelectionDefaults;
     loadingDefaults?: boolean;
     port?: chrome.runtime.Port;
     working?: Operation;
+    preview?: string;
     stoppable?: boolean;
     lastRequest?: { key: string; provider: string | undefined };
     error?: string;
@@ -93,7 +95,7 @@ function resultKey(operation: Operation, defaults: SelectionDefaults) {
     return JSON.stringify([
         operation,
         defaults.translateThenRespell ? defaults.respellTargetLanguage : null,
-        defaults.respellLanguage,
+        defaults.translateThenRespell ? defaults.combinedRespellLanguage : defaults.respellLanguage,
     ]);
 }
 
@@ -223,6 +225,8 @@ function start() {
         .languages + .message:not([data-error]) { border-top: 1px solid var(--line); }
         .message[data-error] { color: light-dark(#b22c2c, #ffabab); }
         .message:empty { display: none; }
+        .translation-preview { margin: 6px 8px 0; border-top: 1px solid var(--line); padding-top: 6px; }
+        .translation-preview p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
     `);
     root.adoptedStyleSheets = [stylesheet];
     const menu = document.createElement("div");
@@ -382,7 +386,7 @@ function start() {
     function languageField(
         passage: Passage,
         defaults: SelectionDefaults,
-        field: "targetLanguage" | "respellTargetLanguage" | "respellLanguage",
+        field: Exclude<keyof SelectionDefaults, "translateThenRespell">,
         label: string,
     ) {
         const row = document.createElement("div");
@@ -394,7 +398,10 @@ function start() {
         const select = document.createElement("select");
         select.setAttribute("aria-label", label);
         select.dataset.action = field;
-        options(select, outputLanguages);
+        options(
+            select,
+            field === "combinedRespellLanguage" ? combinedRespellLanguages : outputLanguages,
+        );
         select.value = defaults[field];
         select.disabled = Boolean(passage.working);
         select.addEventListener("change", (event) => {
@@ -446,8 +453,21 @@ function start() {
                 ),
             );
             if (combined)
-                group.append(languageField(passage, defaults, "respellLanguage", "Respell:"));
+                group.append(languageField(passage, defaults, "combinedRespellLanguage", "Respell:"));
             menu.append(group);
+        }
+        if (combined) {
+            const preview = document.createElement("div");
+            preview.className = "translation-preview";
+            const label = document.createElement("strong");
+            label.textContent = "Translation";
+            preview.append(label, document.createElement("p"));
+            menu.append(preview);
+            updatePreview(
+                working
+                    ? passage.preview
+                    : passage.results.get(resultKey(operation, defaults))?.preview,
+            );
         }
         const message = document.createElement("div");
         message.className = "message";
@@ -461,6 +481,14 @@ function start() {
                   : "Respelling…"
             : (passage.error ?? (passage.loadingDefaults ? "Loading languages…" : ""));
         menu.append(message);
+    }
+
+    function updatePreview(text?: string) {
+        const preview = menu.querySelector<HTMLElement>(".translation-preview");
+        if (!preview) return;
+        preview.hidden = !text;
+        const output = preview.querySelector("p");
+        if (output) output.textContent = text ?? "";
     }
 
     function readCandidate(): Candidate | undefined {
@@ -598,7 +626,7 @@ function start() {
         const result =
             mode === "original" || !passage.defaults
                 ? undefined
-                : passage.results.get(resultKey(mode, passage.defaults));
+                    : passage.results.get(resultKey(mode, passage.defaults))?.output;
         if (passage.marks.some(({ element }) => !element.isConnected)) {
             release(passage);
             if (active?.passage === passage) close();
@@ -631,6 +659,7 @@ function start() {
         passage.port = undefined;
         const modeCompleted = passage.mode === passage.working;
         passage.working = undefined;
+        passage.preview = undefined;
         passage.stoppable = false;
         if (modeCompleted) {
             passage.error = error;
@@ -668,6 +697,14 @@ function start() {
                     if (active?.passage === passage) render();
                     return;
                 }
+                if (reply.type === "preview") {
+                    passage.preview = (passage.preview ?? "") + reply.value;
+                    if (active?.passage === passage && passage.mode === operation) {
+                        updatePreview(passage.preview);
+                        position();
+                    }
+                    return;
+                }
                 port.disconnect();
                 if (reply.type === "error") {
                     finish(passage, reply.message);
@@ -678,7 +715,7 @@ function start() {
                     finish(passage, "SAPO returned no text. Try again.");
                     return;
                 }
-                passage.results.set(key, output);
+                passage.results.set(key, { output, preview: reply.preview });
                 finish(passage);
             });
             port.onDisconnect.addListener(() => {
@@ -694,7 +731,9 @@ function start() {
                     targetLanguage: translateThenRespell
                         ? defaults.respellTargetLanguage
                         : defaults.targetLanguage,
-                    respellLanguage: defaults.respellLanguage,
+                    respellLanguage: translateThenRespell
+                        ? defaults.combinedRespellLanguage
+                        : defaults.respellLanguage,
                 },
                 translateThenRespell,
             };

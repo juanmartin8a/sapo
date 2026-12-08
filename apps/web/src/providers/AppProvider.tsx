@@ -1,38 +1,47 @@
-import { createContext, createEffect, createSignal, onSettled, useContext } from "solid-js";
+import {
+    createContext,
+    createEffect,
+    createSignal,
+    onSettled,
+    untrack,
+    useContext,
+} from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { createLocalModelStore } from "@/stores/localModelStore";
-import { LOCAL_INPUT_LIMIT } from "@/lib/local-models/config";
+import { LOCAL_INPUT_LIMIT } from "@sapo/browser-ai/config";
 import { createTranslationStore } from "@/stores/translationStore";
 import { useAuthState } from "./AuthProvider";
 import { loadPreferences, savePreferences } from "@/lib/preferences";
 import { watchPwaThemeColor } from "@/lib/site-theme";
 import { createPwaStore } from "@/stores/pwaStore";
 import { DEFAULT_SUBSCRIPTION_PLAN_LIMITS } from "@/constants/translation";
-import { watchRespellAccess } from "./respell-access";
+import { requiresLocalModel } from "./translation-access";
 
 function createAppState(pwa: boolean) {
+    const auth = useAuthState();
+    const localOnly = () => requiresLocalModel(auth.state);
     const localModels = createLocalModelStore(() => translation.stopStream());
     const translation = createTranslationStore({
-        enabled: () => localModels.state.enabled,
+        enabled: () => localOnly() || localModels.state.enabled,
         identity: localModels.identity,
-        translate: localModels.translate,
+        transform: localModels.transform,
     });
-    const auth = useAuthState();
-    const plan = () =>
-        DEFAULT_SUBSCRIPTION_PLAN_LIMITS[auth.state.hasActiveSubscription ? "polyglot" : "free"];
+    const plan = DEFAULT_SUBSCRIPTION_PLAN_LIMITS.polyglot;
     return {
         translation,
         localModels,
+        localOnly,
         auth,
         plan,
         inputLimit: () =>
             translation.usesLocalModel()
                 ? LOCAL_INPUT_LIMIT
-                : translation.state.operation === "respell"
-                  ? plan().respell_input_char_limit
-                  : plan().translate_input_char_limit,
-        respellLocked: () =>
-            translation.state.operation === "respell" && auth.state.hasActiveSubscription === false,
+                : auth.state.hasActiveSubscription === true
+                  ? translation.state.operation === "respell"
+                      ? plan.respell_input_char_limit
+                      : plan.translate_input_char_limit
+                  : null,
         isPwa: pwa,
         basePath: pwa ? ("/pwa" as const) : ("" as const),
         pwa: createPwaStore(pwa),
@@ -45,8 +54,6 @@ const AppContext = createContext<
 export default function AppProvider(props: { children: JSX.Element; pwa?: boolean }) {
     const [preferencesReady, setPreferencesReady] = createSignal(false);
     const app = { ...createAppState(Boolean(props.pwa)), preferencesReady };
-
-    watchRespellAccess(app.auth.state, app.translation);
 
     onSettled(() => {
         app.translation.setPreferences(loadPreferences());
@@ -62,10 +69,24 @@ export default function AppProvider(props: { children: JSX.Element; pwa?: boolea
         };
     });
     createEffect(
-        () => app.auth.state.userId,
-        (userId, previousId) => {
-            if (previousId && userId !== previousId && !app.translation.usesLocalModel())
+        () => ({ userId: app.auth.state.userId, local: app.translation.usesLocalModel() }),
+        ({ userId, local }, previous) => {
+            if (previous?.userId && userId !== previous.userId && !previous.local) {
                 app.translation.clear();
+            } else if (previous && local !== previous.local) {
+                app.translation.stopStream();
+            }
+        },
+    );
+    createEffect(
+        () => app.auth.state.hasActiveSubscription,
+        (hasActiveSubscription) => {
+            if (
+                hasActiveSubscription === true &&
+                untrack(() => app.translation.state.error) === SUBSCRIPTION_REQUIRED_MESSAGE
+            ) {
+                app.translation.setError(null);
+            }
         },
     );
     createEffect(

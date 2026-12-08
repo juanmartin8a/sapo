@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createEffect, createMemo, createRoot, createStore, flush } from "solid-js";
+import { createMemo, createRoot, createStore, flush } from "solid-js";
 import { runTranslationStream } from "@sapo/client-core/translation-stream";
 import { createTestServer } from "../helpers/vite.ts";
 
 const runtime = {
-    createEffect,
     createMemo,
     createStore,
     runTranslationStream: (async () => ({ type: "completed" })) as typeof runTranslationStream,
@@ -27,7 +26,7 @@ const server = await createTestServer({
             },
             load(id) {
                 if (id === "\0solid-js")
-                    return "export const { createEffect, createMemo, createStore } = globalThis.__sapoTranslationTest;";
+                    return "export const { createMemo, createStore } = globalThis.__sapoTranslationTest;";
                 if (id === "\0@sapo/client-core/translation-stream")
                     return "export const runTranslationStream = (...args) => globalThis.__sapoTranslationTest.runTranslationStream(...args);";
                 if (id === "\0auth-client")
@@ -41,71 +40,19 @@ after(() => server.close());
 const { createTranslationStore } = (await server.ssrLoadModule(
     "/src/stores/translationStore.ts",
 )) as typeof import("../../src/stores/translationStore.ts");
-const { watchRespellAccess } = (await server.ssrLoadModule(
-    "/src/providers/respell-access.ts",
-)) as typeof import("../../src/providers/respell-access.ts");
+const { requiresLocalModel } = (await server.ssrLoadModule(
+    "/src/providers/translation-access.ts",
+)) as typeof import("../../src/providers/translation-access.ts");
 
-function accessStore(status: "checking" | "authenticated" | "signed_out") {
-    const store = createRoot((dispose) => {
-        after(dispose);
-        const [auth, setAuth] = createStore({
-            status,
-            hasActiveSubscription: null as boolean | null,
-        });
-        const translation = createTranslationStore();
-        watchRespellAccess(auth, translation);
-        return { auth, setAuth, translation };
-    });
-    flush();
-    // Preferences are restored after the provider's access watcher is created.
-    store.translation.setPreferences({ operation: "respell", translateThenRespell: true });
-    flush();
-    return store;
-}
-
-test("restoring Respell while signed out falls back to Translate", () => {
-    const { translation } = accessStore("signed_out");
-    assert.equal(translation.state.operation, "translate");
-    assert.equal(translation.state.translateThenRespell, true);
-});
-
-test("signing out while in Respell falls back to Translate", () => {
-    const { setAuth, translation } = accessStore("authenticated");
-    setAuth((draft) => {
-        draft.hasActiveSubscription = true;
-    });
-    flush();
-    assert.equal(translation.state.operation, "respell");
-    setAuth((draft) => {
-        draft.status = "signed_out";
-        draft.hasActiveSubscription = null;
-    });
-    flush();
-    assert.equal(translation.state.operation, "translate");
-});
-
-test("Respell is preserved while auth and plan access are unresolved", () => {
-    const { setAuth, translation } = accessStore("checking");
-    assert.equal(translation.state.operation, "respell");
-    setAuth((draft) => {
-        draft.status = "authenticated";
-    });
-    flush();
-    assert.equal(translation.state.operation, "respell");
-    setAuth((draft) => {
-        draft.hasActiveSubscription = true;
-    });
-    flush();
-    assert.equal(translation.state.operation, "respell");
-});
-
-test("confirmed loss of subscription access falls back to Translate", () => {
-    const { setAuth, translation } = accessStore("authenticated");
-    setAuth((draft) => {
-        draft.hasActiveSubscription = false;
-    });
-    flush();
-    assert.equal(translation.state.operation, "translate");
+test("only signed-out users and confirmed inactive accounts require Local", () => {
+    assert.equal(requiresLocalModel({ status: "signed_out", hasActiveSubscription: null }), true);
+    assert.equal(requiresLocalModel({ status: "checking", hasActiveSubscription: null }), false);
+    for (const active of [null, false, true]) {
+        assert.equal(
+            requiresLocalModel({ status: "authenticated", hasActiveSubscription: active }),
+            active === false,
+        );
+    }
 });
 
 function store() {
@@ -277,9 +224,9 @@ test("local translation requires no account and repeat identity includes the mod
         return createTranslationStore({
             enabled: () => true,
             identity: () => model,
-            translate: async (request, _signal, onText) => {
+            transform: async (request, _signal, onToken) => {
                 assert.equal(request.input, "Hello");
-                onText("Hola");
+                onToken({ type: "translate", value: "Hola" });
             },
         });
     });
@@ -295,49 +242,62 @@ test("local translation requires no account and repeat identity includes the mod
     assert.equal(translation.isRepeat(), false);
 });
 
-for (const localEnabled of [true, false]) {
-    test(`respelling uses online and restores the ${localEnabled ? "local" : "online"} translation provider`, async () => {
-        let localCalls = 0;
-        let onlineCalls = 0;
-        runtime.runTranslationStream = async (args, callbacks) => {
-            onlineCalls++;
-            callbacks.onToken({ type: "word", output: args.operation });
-            return { type: "completed" };
-        };
-        const translation = createRoot((dispose) => {
-            after(dispose);
-            return createTranslationStore({
-                enabled: () => localEnabled,
-                identity: () => "selected-model",
-                translate: async (_request, _signal, onText) => {
-                    localCalls++;
-                    onText("Local translation");
-                },
-            });
+test("restored respelling uses the local model when signed out", async () => {
+    const translation = createRoot((dispose) => {
+        after(dispose);
+        return createTranslationStore({
+            enabled: () =>
+                requiresLocalModel({ status: "signed_out", hasActiveSubscription: null }),
+            identity: () => "selected-model",
+            transform: async (request, _signal, onToken) => {
+                assert.equal(request.operation, "respell");
+                assert.equal(request.translateThenRespell, true);
+                onToken({ type: "translation_preview", value: "Hola" });
+                onToken({ type: "respell_text", value: "OH-lah" });
+            },
         });
-        translation.setInput("Hello");
-        translation.setPreferences({ operation: "respell" });
-        flush();
-        assert.equal(translation.usesLocalModel(), false);
-        await translation.sendMessage();
-        flush();
-        assert.match(translation.state.error!, /Sign in/);
-        assert.equal(localCalls, 0);
-        assert.equal(onlineCalls, 0);
-        await translation.sendMessage("account");
-        flush();
-        assert.equal(localCalls, 0);
-        assert.equal(onlineCalls, 1);
-        assert.equal(translation.state.status, "completed");
-        assert.equal(translation.state.displayText, "respell");
-        translation.setPreferences({ operation: "translate" });
-        flush();
-        assert.equal(translation.usesLocalModel(), localEnabled);
-        assert.equal(translation.isRepeat(), false);
-        await translation.sendMessage(localEnabled ? undefined : "account");
-        flush();
-        assert.equal(localCalls, localEnabled ? 1 : 0);
-        assert.equal(onlineCalls, localEnabled ? 1 : 2);
-        assert.equal(translation.state.status, "completed");
     });
-}
+    runtime.runTranslationStream = async () => assert.fail("A local request reached the backend");
+    translation.setInput("Hello");
+    translation.setPreferences({ operation: "respell", translateThenRespell: true });
+    flush();
+    assert.equal(translation.usesLocalModel(), true);
+    await translation.sendMessage();
+    flush();
+    assert.equal(translation.state.operation, "respell");
+    assert.equal(translation.state.status, "completed");
+    assert.equal(translation.state.translationPreview, "Hola");
+    assert.equal(translation.state.displayText, "OH-lah");
+    assert.equal(translation.state.mouthTriggerVersion, 1);
+    assert.equal(translation.isRepeat(), true);
+});
+
+test("online respelling still requires sign-in and uses the online stream", async () => {
+    let onlineCalls = 0;
+    runtime.runTranslationStream = async (args, callbacks) => {
+        onlineCalls++;
+        assert.equal(args.operation, "respell");
+        callbacks.onToken({ type: "word", output: "Jelou" });
+        return { type: "completed" };
+    };
+    const translation = createRoot((dispose) => {
+        after(dispose);
+        return createTranslationStore({
+            enabled: () => false,
+            identity: () => "selected-model",
+            transform: async () => assert.fail("An online request reached the local model"),
+        });
+    });
+    translation.setInput("Hello");
+    translation.setPreferences({ operation: "respell" });
+    flush();
+    await translation.sendMessage();
+    flush();
+    assert.match(translation.state.error!, /Sign in/);
+    assert.equal(onlineCalls, 0);
+    await translation.sendMessage("account");
+    flush();
+    assert.equal(onlineCalls, 1);
+    assert.equal(translation.state.status, "completed");
+    assert.equal(translation.state.displayText, "Jelou");
+});

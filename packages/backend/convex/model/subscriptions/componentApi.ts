@@ -65,7 +65,7 @@ export type SubscriptionStateReconciliationLeaseResult =
           revenuecat_customer_id?: string;
           revenuecat_subscription_id?: string;
           has_active_subscription: boolean;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
           access_expires_at_ms?: number;
@@ -80,7 +80,7 @@ export type SubscriptionStateReconciliationLeaseResult =
           revenuecat_customer_id?: string;
           revenuecat_subscription_id?: string;
           has_active_subscription: boolean;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
           access_expires_at_ms?: number;
@@ -96,7 +96,7 @@ export type SubscriptionStateReconciliationLeaseResult =
           revenuecat_customer_id?: string;
           revenuecat_subscription_id?: string;
           has_active_subscription: boolean;
-          plan_key: SubscriptionPlanKey;
+          plan_key: SubscriptionPlanKey | null;
           last_synced_at_ms: number;
           billing_cycle_end_at_ms?: number;
           access_expires_at_ms?: number;
@@ -226,7 +226,6 @@ export async function beginSubscriptionStateReconciliation(
     args: {
         user_id: string;
         revenuecat_app_user_id: string;
-        signup_at_ms?: number;
         sync_attempt_id: string;
         now_ms: number;
         lease_duration_ms: number;
@@ -269,19 +268,16 @@ export async function releaseSubscriptionStateReconciliation(
     };
 }
 
-export async function getBetterAuthUserCreatedAtMs(
+export async function betterAuthUserExists(
     ctx: SubscriptionStateReconciliationCtx,
     userId: string
 ) {
-    const user = (await (ctx as any).runQuery(components.betterAuth.adapter.findOne, {
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
         model: "user",
         where: [{ field: "_id", value: userId }],
-    })) as { createdAt?: number } | null;
-
-    return {
-        exists: user !== null,
-        created_at_ms: typeof user?.createdAt === "number" ? user.createdAt : undefined,
-    };
+        select: ["_id"],
+    });
+    return user !== null;
 }
 
 export async function getUserDeletionSnapshotByUserId(
