@@ -84,6 +84,8 @@ function object(value: unknown): EventObject {
     return value && typeof value === "object" ? (value as EventObject) : {};
 }
 
+const MAX_SSE_EVENT_SIZE = 1_048_576;
+
 export async function readResponseStream(
     body: ReadableStream<Uint8Array>,
     onText: ((text: string) => void) | undefined,
@@ -92,6 +94,7 @@ export async function readResponseStream(
     const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let scanFrom = 0;
     let skipLf = false;
     let data: string[] = [];
     let eventSize = 0;
@@ -163,7 +166,7 @@ export async function readResponseStream(
         if (!value) emit();
         else if (value.startsWith("data:")) {
             eventSize += value.length;
-            if (eventSize > 1_048_576)
+            if (eventSize > MAX_SSE_EVENT_SIZE)
                 throw new Error("The local server sent an oversized stream event.");
             data.push(value.slice(5).replace(/^ /, ""));
         } else if (value.startsWith("event:")) eventName = value.slice(6).trim();
@@ -174,22 +177,36 @@ export async function readResponseStream(
             const { done, value } = await reader.read();
             signal.throwIfAborted();
             buffer += decoder.decode(value, { stream: !done });
-            if (skipLf && buffer) {
-                if (buffer.startsWith("\n")) buffer = buffer.slice(1);
+            let cursor = 0;
+            if (skipLf && buffer.length > 0) {
+                if (buffer[0] === "\n") cursor = 1;
                 skipLf = false;
             }
-            if (buffer.length > 1_048_576)
-                throw new Error("The local server sent an oversized stream event.");
-            let end: number;
-            while ((end = buffer.search(/[\r\n]/)) >= 0 && !completed) {
+            const initialSearch = Math.max(cursor, scanFrom);
+            let nextLf = buffer.indexOf("\n", initialSearch);
+            let nextCr = buffer.indexOf("\r", initialSearch);
+            while (!completed) {
+                if (nextLf >= 0 && nextLf < cursor) nextLf = buffer.indexOf("\n", cursor);
+                if (nextCr >= 0 && nextCr < cursor) nextCr = buffer.indexOf("\r", cursor);
+                const end = nextLf < 0 ? nextCr : nextCr < 0 ? nextLf : Math.min(nextLf, nextCr);
+                if (end < 0) break;
+                if (end - cursor > MAX_SSE_EVENT_SIZE)
+                    throw new Error("The local server sent an oversized stream event.");
                 const cr = buffer[end] === "\r";
-                line(buffer.slice(0, end));
-                buffer = buffer.slice(end + 1);
+                line(buffer.slice(cursor, end));
+                cursor = end + 1;
                 if (cr) {
-                    if (buffer.startsWith("\n")) buffer = buffer.slice(1);
-                    else if (!buffer) skipLf = true;
+                    if (cursor < buffer.length) {
+                        if (buffer[cursor] === "\n") cursor++;
+                    } else {
+                        skipLf = true;
+                    }
                 }
             }
+            buffer = cursor > 0 ? buffer.slice(cursor) : buffer;
+            scanFrom = buffer.length;
+            if (!completed && buffer.length > MAX_SSE_EVENT_SIZE)
+                throw new Error("The local server sent an oversized stream event.");
             if (done) {
                 if (buffer) line(buffer);
                 emit();
@@ -209,6 +226,13 @@ export async function readResponseStream(
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
     }
+}
+
+function isEventStreamContentType(header: string | null) {
+    if (!header) return false;
+    const semicolon = header.indexOf(";");
+    const mediaType = (semicolon === -1 ? header : header.slice(0, semicolon)).trim();
+    return mediaType.toLowerCase() === "text/event-stream";
 }
 
 export async function generateOnServer(
@@ -233,10 +257,7 @@ export async function generateOnServer(
             store: false,
             max_output_tokens: LOCAL_OUTPUT_TOKENS,
         });
-        if (
-            !response.body ||
-            !response.headers.get("content-type")?.includes("text/event-stream")
-        ) {
+        if (!response.body || !isEventStreamContentType(response.headers.get("content-type"))) {
             void response.body?.cancel().catch(() => undefined);
             throw new Error(
                 "This server did not return a streaming Responses API result. Update the server or choose another one.",

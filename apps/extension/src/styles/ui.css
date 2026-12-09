@@ -1,3 +1,5 @@
+@import url("./tokens.css");
+
 @font-face {
     font-family: Tinos;
     src: url(Tinos.woff2) format("woff2");
@@ -10,25 +12,11 @@
     font-display: swap;
 }
 :root {
-    color-scheme: light dark;
-    --ink: light-dark(#202320, #e8e8e8);
-    --muted: light-dark(#666b66, #adadad);
-    --line: light-dark(#e5e8e3, #333333);
-    --surface: light-dark(#fff, #101010);
-    --raised: light-dark(#f3f3f1, #222222);
-    --focus: light-dark(#66834e, #d4d4d4);
-    --error: light-dark(#b22c2c, #ffabab);
     font:
         13px/1.45 system-ui,
         sans-serif;
     color: var(--ink);
     background: var(--surface);
-}
-:root[data-theme="light"] {
-    color-scheme: light;
-}
-:root[data-theme="dark"] {
-    color-scheme: dark;
 }
 *,
 *::after,
@@ -130,10 +118,6 @@ input,
 select {
     font: inherit;
     color: inherit;
-}
-button,
-input,
-select {
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 7px;
@@ -153,14 +137,7 @@ button:disabled {
 }
 :where(a, button, input, select):focus-visible {
     outline: 2px solid var(--focus);
-    outline-offset: 4px;
-}
-.popup :where(a, button, input, select):focus-visible {
-    outline: none;
-}
-.popup :where(a, button):focus-visible {
-    text-decoration: underline 2px;
-    text-underline-offset: 3px;
+    outline-offset: 2px;
 }
 .popup :where(input, select):focus-visible {
     background: var(--raised);
@@ -183,7 +160,7 @@ button.primary:hover:not(:disabled) {
     background: transparent;
     border-color: transparent;
 }
-.popup button.quiet:hover {
+.popup button.quiet:hover:not(:disabled) {
     background: var(--raised);
 }
 .popup button.raised {
@@ -272,9 +249,9 @@ button.primary:hover:not(:disabled) {
     min-height: 0;
     margin: 0;
     padding: 0;
-    border: 1px solid light-dark(#dededb, #333333);
+    border: 1px solid var(--line);
     border-radius: 20px;
-    background: light-dark(#dededb, #333333);
+    background: var(--line);
     cursor: pointer;
 }
 .switch-row input:checked {
@@ -294,10 +271,6 @@ button.primary:hover:not(:disabled) {
 }
 .switch-row input:checked::before {
     transform: translateX(16px);
-}
-.switch-row:has(input:focus-visible) {
-    text-decoration: underline 2px;
-    text-underline-offset: 3px;
 }
 @media (forced-colors: active) {
     .switch-row input {

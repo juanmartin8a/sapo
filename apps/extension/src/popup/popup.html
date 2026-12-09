@@ -25,12 +25,20 @@
         <main>
             <section id="home" aria-label="Translation settings">
                 <div class="home-group">
-                    <div id="provider-switch" class="mode-switch" role="group" aria-label="Translation provider" hidden>
+                    <div
+                        id="provider-switch"
+                        class="mode-switch"
+                        role="group"
+                        aria-label="Translation provider"
+                        hidden
+                    >
                         <button id="online" type="button" aria-pressed="false">Online</button>
                         <button id="local" type="button" aria-pressed="true">Local</button>
                     </div>
                     <p class="description" id="provider-description"></p>
-                    <button type="button" class="raised" id="local-setup" hidden>Set up Local AI</button>
+                    <button type="button" class="raised" id="local-setup" hidden>
+                        Set up Local AI
+                    </button>
                 </div>
                 <section class="language-fields" aria-labelledby="defaults-title">
                     <h2 id="defaults-title">Defaults</h2>
@@ -196,7 +204,9 @@
                         /></label>
                         <datalist id="models"></datalist>
                         <div class="buttons">
-                            <button type="button" class="raised" id="discover">Refresh models</button>
+                            <button type="button" class="raised" id="discover">
+                                Refresh models
+                            </button>
                             <button type="submit" class="raised">Save server</button>
                         </div>
                     </form>
@@ -212,7 +222,9 @@
             <span id="account" class="description" role="status" hidden></span>
             <button type="button" class="quiet" id="account-retry" hidden>Retry</button>
             <span id="account-loading" role="status" aria-label="Checking account"></span>
-            <button type="button" class="raised" id="account-button" hidden disabled>Sign in</button>
+            <button type="button" class="raised" id="account-button" hidden disabled>
+                Sign in
+            </button>
         </footer>
     </body>
 </html>

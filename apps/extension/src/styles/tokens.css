@@ -1,0 +1,19 @@
+:root,
+[popover] {
+    color-scheme: light dark;
+    --ink: light-dark(#202320, #e8e8e8);
+    --muted: light-dark(#666b66, #adadad);
+    --line: light-dark(#dededb, #333333);
+    --surface: light-dark(#fff, #101010);
+    --raised: light-dark(#f3f3f1, #222222);
+    --focus: light-dark(#66834e, #d4d4d4);
+    --error: light-dark(#b22c2c, #ffabab);
+}
+:root[data-theme="light"],
+[popover][data-theme="light"] {
+    color-scheme: light;
+}
+:root[data-theme="dark"],
+[popover][data-theme="dark"] {
+    color-scheme: dark;
+}

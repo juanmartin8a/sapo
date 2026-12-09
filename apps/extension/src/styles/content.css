@@ -8,12 +8,14 @@ mark[data-sapo-passage] {
 }
 mark[data-sapo-result] {
     white-space: pre-wrap !important;
+    text-transform: none !important;
 }
 mark[data-sapo-passage][hidden] {
     display: none !important;
 }
 mark[data-sapo-passage]:focus-visible {
-    outline: none;
+    outline: 2px solid light-dark(#66834e, #d4d4d4);
+    outline-offset: 1px;
     text-decoration-style: solid;
     text-decoration-thickness: 2px;
 }

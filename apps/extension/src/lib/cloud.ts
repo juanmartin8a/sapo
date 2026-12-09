@@ -1,9 +1,9 @@
 import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
 import { runTranslationStream } from "@sapo/client-core/translation-stream";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import { forgetOnlineAccess, type OnlineAuth } from "./access";
-import { convexSite } from "./settings";
-import type { TransformOutput, TransformProgress } from "./messages";
+import { forgetOnlineAccess, type OnlineAuth } from "@/lib/access";
+import { convexSite } from "@/lib/settings";
+import type { TransformOutput, TransformProgress } from "@/types/messages";
 
 export async function transformOnline(
     request: TranslationRequest,
@@ -80,6 +80,14 @@ export async function transformOnline(
             forgetOnlineAccess(auth.userId);
         throw new Error(result.message);
     }
+    if (result.type === "auth-error") {
+        forgetOnlineAccess(auth.userId);
+        throw new Error("Sign in from the SAPO toolbar popup to use Online.");
+    }
+    if (result.type === "transport-error")
+        throw new Error("Couldn’t connect. Check your connection and try again.");
+    if (result.type === "protocol-error")
+        throw new Error("The response was interrupted. Try again.");
     if (!done || !output.trim()) {
         throw new Error("SAPO couldn’t finish the request. Try again.");
     }

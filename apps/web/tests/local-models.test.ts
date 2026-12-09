@@ -134,6 +134,115 @@ for (const [name, text, error] of [
         );
     });
 
+test("Responses rejects genuinely oversized single lines and multiline events", async () => {
+    const oversizedLine = `data: ${"x".repeat(1_048_577)}\n\n`;
+    const oversizedEvent = `${"data: " + "x".repeat(10_000) + "\n"}`.repeat(106) + "\n";
+    for (const payload of [oversizedLine, oversizedEvent]) {
+        for (const chunkSize of [16_384, payload.length]) {
+            await assert.rejects(
+                readResponseStream(
+                    body(payload, chunkSize),
+                    () => {},
+                    new AbortController().signal,
+                ),
+                /oversized stream event/,
+            );
+        }
+    }
+});
+
+test("Responses accepts valid >1 MiB SSE payloads regardless of transport chunk size", async () => {
+    const paddingLine = ": " + "p".repeat(100) + "\n";
+    const payload =
+        paddingLine.repeat(10_400) +
+        event("response.output_text.delta", { delta: "Hello" }) +
+        completed;
+    assert.ok(payload.length > 1_048_576);
+    for (const chunkSize of [16_384, payload.length]) {
+        const chunks: string[] = [];
+        const output = await readResponseStream(
+            body(payload, chunkSize),
+            (text) => chunks.push(text),
+            new AbortController().signal,
+        );
+        assert.equal(output, "Hello");
+        assert.deepEqual(chunks, ["Hello"]);
+    }
+});
+
+test("Responses parses large LF-only, CR-only, and split CRLF streams without quadratic rescanning", async () => {
+    const lfPayload =
+        ": ping\n".repeat(40_000) +
+        event("response.output_text.delta", { delta: "LF" }) +
+        completed;
+    const crPayload =
+        ": ping\r".repeat(10_000) +
+        event("response.output_text.delta", { delta: "CR" }).replace(/\n/g, "\r") +
+        completed.replace(/\n/g, "\r");
+    const crlfPayload =
+        event("response.output_text.delta", { delta: "CRLF" }).replace(/\n/g, "\r\n") +
+        completed.replace(/\n/g, "\r\n");
+
+    const started = performance.now();
+    assert.equal(
+        await readResponseStream(
+            body(lfPayload, lfPayload.length),
+            () => {},
+            new AbortController().signal,
+        ),
+        "LF",
+    );
+    const elapsedMs = performance.now() - started;
+    assert.ok(elapsedMs < 250, `expected linear LF parsing, took ${elapsedMs.toFixed(1)}ms`);
+
+    assert.equal(
+        await readResponseStream(
+            body(crPayload, crPayload.length),
+            () => {},
+            new AbortController().signal,
+        ),
+        "CR",
+    );
+    assert.equal(
+        await readResponseStream(body(crlfPayload, 1), () => {}, new AbortController().signal),
+        "CRLF",
+    );
+});
+
+test("Responses content-type check normalizes media-type case and rejects unrelated types", async (context) => {
+    let contentType = "Text/Event-Stream; Charset=UTF-8";
+    context.mock.method(globalThis, "fetch", async () => {
+        return new Response(
+            body(event("response.output_text.delta", { delta: "Hola" }) + completed),
+            { headers: { "Content-Type": contentType } },
+        );
+    });
+    assert.equal(
+        await generateOnServer(
+            { baseUrl: "http://localhost:1234/v1", apiKey: "" },
+            "my-model",
+            localTranslationPrompt(request),
+            new AbortController().signal,
+        ),
+        "Hola",
+    );
+    for (const invalid of [
+        "application/x-text/event-stream",
+        "text/plain; note=text/event-stream",
+    ]) {
+        contentType = invalid;
+        await assert.rejects(
+            generateOnServer(
+                { baseUrl: "http://localhost:1234/v1", apiKey: "" },
+                "my-model",
+                localTranslationPrompt(request),
+                new AbortController().signal,
+            ),
+            /streaming Responses API/,
+        );
+    }
+});
+
 test("stopping a waiting stream cancels its reader", async () => {
     const controller = new AbortController();
     let cancelled = false;

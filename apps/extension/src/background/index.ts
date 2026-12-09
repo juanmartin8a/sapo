@@ -1,30 +1,38 @@
 import { generateOnServer } from "@sapo/browser-ai/server";
 import { AUTO_DETECT_LANGUAGE_LABEL } from "@sapo/client-core/constants/languages";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import { checkAccountAccess, LOCAL_ONLY_ACCESS_KEY, requiresLocal } from "./access";
-import { transformOnline } from "./cloud";
-import { transformLocal } from "./local";
+import { EMPTY_MODEL, SELECTION_ACTIONS } from "@/constants/extension";
+import {
+    checkAccountAccess,
+    LOCAL_ONLY_ACCESS_KEY,
+    requiresLocal,
+    resolveTransformRoute,
+} from "@/lib/access";
+import { transformOnline } from "@/lib/cloud";
+import { exceedsMaxInput } from "@/lib/input";
+import { transformLocal } from "@/lib/local";
+import { errorMessage } from "@/lib/runtime";
 import {
     getPreferences,
+    getSettingsSnapshot,
+    localIdentity,
     readLanguages,
     readSelectionDefaults,
+    saveStoredSettings,
     serverConnection,
+    shouldAbortTransform,
     website,
     type Preferences,
-} from "./settings";
-import {
-    EMPTY_MODEL,
-    MAX_INPUT_CHARACTERS,
-    SELECTION_ACTIONS,
-    errorMessage,
-    type BrowserModelState,
-    type ContentMessage,
-    type SelectionContext,
-    type TransformMessage,
-    type TransformProgress,
-    type TransformReply,
-    type TransformResult,
-} from "./messages";
+} from "@/lib/settings";
+import type {
+    BrowserModelState,
+    ContentMessage,
+    SelectionContext,
+    TransformMessage,
+    TransformProgress,
+    TransformReply,
+    TransformResult,
+} from "@/types/messages";
 
 const selectionMenuId = "sapo-selection";
 const offscreenPath = "offscreen.html";
@@ -33,6 +41,14 @@ const activeTransforms = new Map<AbortController, ActiveTransform>();
 const browserProgress = new Map<string, (progress: TransformProgress) => void>();
 let creating: Promise<void> | undefined;
 let settingsQueue = Promise.resolve();
+
+function enforceStorageAccess() {
+    void chrome.storage.local
+        .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
+        .catch(() => undefined);
+}
+
+enforceStorageAccess();
 
 function queueSettings<T>(operation: () => Promise<T>) {
     const task = settingsQueue.then(operation);
@@ -50,14 +66,22 @@ function existingModelRuntime() {
     });
 }
 
-function localIdentity(local: Preferences["local"]) {
-    if (local.source === "browser") return "browser";
-    return JSON.stringify(["server", local.baseUrl, local.serverModel]);
-}
-
 async function browserModelStatus(): Promise<BrowserModelState> {
     if (!(await existingModelRuntime()).length) return EMPTY_MODEL;
-    return (await chrome.runtime.sendMessage({ type: "engine:status" })) ?? EMPTY_MODEL;
+    try {
+        return (await chrome.runtime.sendMessage({ type: "engine:status" })) ?? EMPTY_MODEL;
+    } catch (error) {
+        if (!(await existingModelRuntime()).length) return EMPTY_MODEL;
+        throw error;
+    }
+}
+
+function abortAffectedTransforms(previous: Preferences["local"], next: Preferences["local"]) {
+    for (const [controller, request] of activeTransforms) {
+        if (shouldAbortTransform(request, previous, next)) {
+            controller.abort(new Error("The model or provider changed. Try again."));
+        }
+    }
 }
 
 async function localProvider(local: Preferences["local"], model?: BrowserModelState) {
@@ -65,9 +89,9 @@ async function localProvider(local: Preferences["local"], model?: BrowserModelSt
     const identity = JSON.stringify([localIdentity(local), instanceId]);
     // Share an identifier for repeat matching without exposing local server settings.
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
-    return Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-    ).join("");
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+        "",
+    );
 }
 
 async function useLocalByDefault() {
@@ -81,11 +105,12 @@ async function useLocalByDefault() {
 }
 
 async function selectionContext(): Promise<SelectionContext> {
-    const { theme, local } = await getPreferences();
+    const { theme, local } = await queueSettings(getPreferences);
     if (!local.enabled && !(await useLocalByDefault())) return { theme, provider: "online" };
-    const model = local.source === "browser"
-        ? await browserModelStatus().catch(() => EMPTY_MODEL)
-        : undefined;
+    const model =
+        local.source === "browser"
+            ? await browserModelStatus().catch(() => EMPTY_MODEL)
+            : undefined;
     return { theme, provider: await localProvider(local, model) };
 }
 
@@ -121,8 +146,12 @@ async function useSelection(tabId: number, message: ContentMessage) {
     await sendSelectionMessage(tabId, message);
 }
 
+chrome.runtime.onStartup.addListener(() => {
+    enforceStorageAccess();
+});
+
 chrome.runtime.onInstalled.addListener(() => {
-    void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    enforceStorageAccess();
     chrome.contextMenus.removeAll(() => {
         const selectionOnly: chrome.contextMenus.CreateProperties = {
             contexts: ["selection"],
@@ -173,7 +202,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     let task: Promise<unknown>;
     switch (type) {
         case "selection:defaults":
-            task = getPreferences().then(readSelectionDefaults);
+            task = queueSettings(getPreferences).then(readSelectionDefaults);
             break;
         case "selection:context":
             task = selectionContext();
@@ -186,27 +215,15 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 url: new URL(message.signedIn ? "/settings/" : "/auth/", website).href,
             });
             break;
+        case "settings:get":
+            task = queueSettings(getSettingsSnapshot);
+            break;
         case "settings:save": {
             const patch = message.patch;
+            const serverKey = typeof message.serverKey === "string" ? message.serverKey : undefined;
             task = queueSettings(async () => {
-                const current = await getPreferences();
-                await chrome.storage.local.set({
-                    preferences: {
-                        ...current,
-                        ...patch,
-                        local: { ...current.local, ...patch?.local },
-                    },
-                });
-                const next = await getPreferences();
-                for (const [controller, request] of activeTransforms) {
-                    if (
-                        request.local.enabled !== next.local.enabled ||
-                        (request.usingLocal !== false &&
-                            localIdentity(request.local) !== localIdentity(next.local))
-                    ) {
-                        controller.abort(new Error("The model or provider changed. Try again."));
-                    }
-                }
+                const { previous, next } = await saveStoredSettings(patch, serverKey);
+                abortAffectedTransforms(previous.local, next.local);
                 return next;
             });
             break;
@@ -256,8 +273,7 @@ async function transform(
         (message.operation !== "translate" && message.operation !== "respell") ||
         typeof message.input !== "string" ||
         !message.input.trim() ||
-        (message.input.length > MAX_INPUT_CHARACTERS &&
-            Array.from(message.input).length > MAX_INPUT_CHARACTERS)
+        exceedsMaxInput(message.input)
     ) {
         throw new Error("Select readable text up to 10,000 characters.");
     }
@@ -288,30 +304,23 @@ async function transform(
     const onProgress = (progress: TransformProgress) => {
         if (!signal.aborted) post(progress);
     };
-    const useLocal = local.enabled || (await useLocalByDefault());
+    const route = await resolveTransformRoute(local.enabled, signal, () =>
+        post({ type: "checking-access" }),
+    );
     signal.throwIfAborted();
-    if (!useLocal) {
-        post({ type: "checking-access" });
-        const { access, auth } = await checkAccountAccess();
+    if (route.provider === "online") {
+        active.usingLocal = false;
+        post({ type: "running", provider: "online" });
+        const result = await transformOnline(request, controller, route.auth, onProgress);
         signal.throwIfAborted();
-        if (access.status === "unavailable")
-            throw new Error("Couldn’t check Polyglot access. Retry or select Local in the SAPO popup.");
-        if (access.status === "active") {
-            if (!auth || access.expiresAtMs <= Date.now())
-                throw new Error("Polyglot access changed. Try again.");
-            active.usingLocal = false;
-            post({ type: "running", provider: "online" });
-            const result = await transformOnline(request, controller, auth, onProgress);
-            signal.throwIfAborted();
-            return { type: "complete", ...result };
-        }
+        return { type: "complete", ...result };
     }
 
     active.usingLocal = true;
     if (local.source === "server") {
         const { baseUrl, serverModel } = local;
         if (!serverModel) throw new Error("Select a local model in SAPO → Settings → Local AI.");
-        const connection = await serverConnection(baseUrl);
+        const connection = await queueSettings(() => serverConnection(baseUrl));
         const provider = await localProvider(local);
         signal.throwIfAborted();
         post({ type: "running", provider });
@@ -345,10 +354,12 @@ async function transform(
             type: "engine:transform",
             request,
             id,
+            expectedInstanceId: model.instanceId,
         });
         signal.throwIfAborted();
-        if (response?.type !== "complete")
+        if (response?.type !== "complete") {
             throw new Error(response?.message ?? "The browser model is unavailable.");
+        }
         return response;
     } finally {
         browserProgress.delete(id);
@@ -360,14 +371,21 @@ chrome.runtime.onConnect.addListener((port) => {
     if (
         port.name !== "sapo:transform" ||
         port.sender?.id !== chrome.runtime.id ||
-        port.sender.tab?.id === undefined
+        port.sender.tab?.id === undefined ||
+        port.sender.frameId !== 0
     )
         return;
     const controller = new AbortController();
     let disconnected = false;
     let started = false;
     const post = (reply: TransformReply) => {
-        if (!disconnected) port.postMessage(reply);
+        if (disconnected) return;
+        try {
+            port.postMessage(reply);
+        } catch {
+            disconnected = true;
+            controller.abort();
+        }
     };
     port.onDisconnect.addListener(() => {
         disconnected = true;

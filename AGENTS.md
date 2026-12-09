@@ -3,8 +3,10 @@
 ## Project shape
 
 - Bun workspace monorepo: `apps/mobile` (Expo + React Native), `apps/web`
-  (TanStack Start + Solid 2, Turso, and the translator at `/`),
-  `packages/client-core` (pure shared client code), and `packages/backend` (Convex).
+  (TanStack Start + Solid 2, Turso, and the translator at `/`), `apps/extension`
+  (Chrome MV3 selection translator), `packages/browser-ai` (shared local server
+  and browser wllama integrations), `packages/client-core` (pure shared client
+  code), and `packages/backend` (Convex).
 - Keep mobile `app/` limited to routes and layouts; screens and UI belong in
   `components/`. Stores, hooks, providers, and integrations retain their own dirs.
 - Convex is ordinary tracked source under `packages/backend/convex`, not a Git
@@ -25,9 +27,10 @@
   `dev:web` starts the unified website and translator on port 3000.
 - Native: `bun run ios`, `bun run android`. EAS CLI runs from `apps/mobile`.
 - Verification: `bun run typecheck`, `bun run lint`, `bun run test`,
-  `bun run prompts:check`, `bun run build:web`.
+  `bun run prompts:check`, `bun run build:web`, `bun run build:extension`.
 - Individual commands: `bun run --filter @sapo/mobile test`,
-  `bun run --filter @sapo/backend test`, `bun run --filter @sapo/web check`.
+  `bun run --filter @sapo/backend test`, `bun run --filter @sapo/web check`,
+  `bun run --filter @sapo/extension test`.
 - Jest is one-shot by default. Use workspace `test:watch` only intentionally.
 - Mobile lint explicitly covers routes, components, hooks, stores, integrations,
   providers, utilities, constants, and types. Backend lint runs independently.

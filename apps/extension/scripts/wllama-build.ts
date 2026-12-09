@@ -3,14 +3,14 @@ import { runInNewContext } from "node:vm";
 
 function dependencyLiteral(source: string, name: string) {
     // The pinned distribution stores the generated worker and glue as JS string literals.
-    const match = source.match(
-        new RegExp(`^var ${name} = ((?:"[^\\n]*"|'[^\\n]*'|\`[\\s\\S]*?\`));$`, "m"),
-    );
+    const pattern = new RegExp(`^var ${name} = ((?:"[^\\n]*"|'[^\\n]*'|\`[\\s\\S]*?\`));$`, "m");
+    const match = source.match(pattern);
     if (!match) throw new Error(`The pinned wllama distribution changed: missing ${name}.`);
     const value: unknown = runInNewContext(match[1], {}, { timeout: 1000 });
-    if (typeof value !== "string")
+    if (typeof value !== "string") {
         throw new Error(`Invalid wllama distribution constant: ${name}.`);
-    return value;
+    }
+    return { pattern, value };
 }
 
 export async function packageWllamaWorker() {
@@ -22,9 +22,14 @@ export async function packageWllamaWorker() {
     const end = source.indexOf("      const nativeFiles = [];", start);
     if (start < 0 || end < 0) throw new Error("The pinned wllama initialization changed.");
 
+    const emscripten = dependencyLiteral(source, "WLLAMA_EMSCRIPTEN_CODE");
+    const jspiStub = dependencyLiteral(source, "JSPI_STUB");
+    const workerCode = dependencyLiteral(source, "LLAMA_CPP_WORKER_CODE");
+
     // Local File loads are single-threaded. Supply the same initialization
-    // options by message so the extension only executes bundled worker code.
-    const adapted =
+    // options by message so the extension only executes bundled worker code,
+    // and strip the extracted string literals so offscreen.js does not bundle them twice.
+    const adapted = (
         source.slice(0, start) +
         `
       const runOptions = {
@@ -42,12 +47,13 @@ export async function packageWllamaWorker() {
         callbackId: this.taskId++
       });
 ` +
-        source.slice(end);
+        source.slice(end)
+    )
+        .replace(emscripten.pattern, 'var WLLAMA_EMSCRIPTEN_CODE = "";')
+        .replace(jspiStub.pattern, 'var JSPI_STUB = "";')
+        .replace(workerCode.pattern, 'var LLAMA_CPP_WORKER_CODE = "";');
 
-    const module = dependencyLiteral(source, "WLLAMA_EMSCRIPTEN_CODE").replace(
-        "var Module",
-        "var ___Module",
-    );
+    const module = emscripten.value.replace("var Module", "var ___Module");
     const worker = `
 let RUN_OPTIONS;
 self.addEventListener("message", (event) => {
@@ -59,18 +65,18 @@ function wModuleInit() {
             Object.defineProperty(WorkerNavigator.prototype, "gpu", { get: () => ({ requestAdapter: async () => null }) });
         } catch {}
     }
-    ${dependencyLiteral(source, "JSPI_STUB")}
+    ${jspiStub.value}
     ${module}
     return Module;
 }
-${dependencyLiteral(source, "LLAMA_CPP_WORKER_CODE")}
+${workerCode.value}
 `;
 
     return {
         worker,
         plugin: {
             name: "sapo-packaged-wllama-worker",
-            setup(build: Parameters<Bun.BunPlugin["setup"]>[0]) {
+            setup(build: Parameters<BunPlugin["setup"]>[0]) {
                 build.onLoad({ filter: /@wllama\/wllama\/esm\/index\.js$/ }, () => ({
                     contents: adapted,
                     loader: "js",

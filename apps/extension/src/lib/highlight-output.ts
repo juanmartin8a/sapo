@@ -1,7 +1,24 @@
 const segmenter = new Intl.Segmenter();
 
-export function characters(text: string) {
+export function characters(text: string): string[] {
     return Array.from(segmenter.segment(text), ({ segment }) => segment);
+}
+
+export function splitPieceWhitespace(pieces: readonly string[]) {
+    const combined = pieces.join("");
+    const firstContent = combined.length - combined.trimStart().length;
+    const endOfContent = combined.trimEnd().length;
+    let pieceOffset = 0;
+
+    return pieces.map((original) => {
+        const leading = original.slice(0, Math.max(0, firstContent - pieceOffset));
+        const trailing = original.slice(Math.max(leading.length, endOfContent - pieceOffset));
+        pieceOffset += original.length;
+        const source = characters(
+            original.slice(leading.length, original.length - trailing.length),
+        );
+        return { original, leading, trailing, source };
+    });
 }
 
 export function replaceCharacters(

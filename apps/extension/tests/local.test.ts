@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
-import { transformLocal } from "../src/local";
-import type { TransformProgress } from "../src/messages";
+import { transformLocal } from "../src/lib/local.ts";
+import type { TransformProgress } from "../src/types/messages.ts";
 
 const request: TranslationRequest = {
     input: "Nos vemos mañana.",
@@ -18,11 +19,11 @@ test("a local combined result keeps the translation preview separate from the pa
         request,
         async ({ input }, _signal, onText) => {
             if (input === request.input) {
-                expect(onText).toBeUndefined();
+                assert.equal(onText, undefined);
                 return '{"translation":"See you tomorrow.","detectedSourceLanguage":"Spanish"}';
             }
-            expect(input).toBe("See you tomorrow.");
-            expect(progress).toEqual([{ type: "preview", value: "See you tomorrow." }]);
+            assert.equal(input, "See you tomorrow.");
+            assert.deepEqual(progress, [{ type: "preview", value: "See you tomorrow." }]);
             onText?.("Sí yu");
             onText?.(" tumóro.");
             return "Sí yu tumóro.";
@@ -30,8 +31,8 @@ test("a local combined result keeps the translation preview separate from the pa
         new AbortController().signal,
         (chunk) => progress.push(chunk),
     );
-    expect(result).toEqual({ preview: "See you tomorrow.", output: "Sí yu tumóro." });
-    expect(progress).toEqual([
+    assert.deepEqual(result, { preview: "See you tomorrow.", output: "Sí yu tumóro." });
+    assert.deepEqual(progress, [
         { type: "preview", value: "See you tomorrow." },
         { type: "output", value: "Sí yu" },
         { type: "output", value: " tumóro." },
@@ -41,7 +42,7 @@ test("a local combined result keeps the translation preview separate from the pa
 test("stopping at the translation preview cancels the respelling stage", async () => {
     const controller = new AbortController();
     let stages = 0;
-    await expect(
+    await assert.rejects(
         transformLocal(
             { ...request, respellLanguage: "Spanish" },
             async (_prompt, _signal, onText) => {
@@ -54,6 +55,7 @@ test("stopping at the translation preview cancels the respelling stage", async (
                 if (type === "preview") controller.abort(new Error("Stopped"));
             },
         ),
-    ).rejects.toThrow("Stopped");
-    expect(stages).toBe(1);
+        /Stopped/,
+    );
+    assert.equal(stages, 1);
 });

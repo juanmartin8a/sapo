@@ -1,6 +1,6 @@
 import type { TranslationRequest } from "@sapo/client-core/translation-request";
 import { runLocalTransformation, type LocalGenerate } from "@sapo/browser-ai/transform";
-import type { TransformOutput, TransformProgress } from "./messages";
+import type { TransformOutput, TransformProgress } from "@/types/messages";
 
 export async function transformLocal(
     request: TranslationRequest,

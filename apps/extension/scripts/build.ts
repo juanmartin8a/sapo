@@ -2,11 +2,13 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { packageWllamaWorker } from "./wllama-build";
 
-const web = new URL("../web/", import.meta.url);
-const output = new URL("./dist/", import.meta.url);
+const root = new URL("../", import.meta.url);
+const web = new URL("../../web/", import.meta.url);
+const output = new URL("./dist/", root);
 const webEnvironment = await readFile(new URL(".env.local", web), "utf8").catch(() => "");
 const website = new URL(process.env.SAPO_EXTENSION_WEBSITE_URL ?? "http://127.0.0.1:3000");
 const useEnvironment = process.env.VITE_CONVEX_SITE_URL || process.env.VITE_CONVEX_URL;
+
 function convexSetting(name: "VITE_CONVEX_SITE_URL" | "VITE_CONVEX_URL") {
     const value = useEnvironment
         ? process.env[name]
@@ -29,13 +31,19 @@ if (
     configuredApi?.hostname.endsWith(".convex.cloud") &&
     configuredApi.hostname !== expectedApi.hostname
 ) {
-    throw new Error("VITE_CONVEX_URL and VITE_CONVEX_SITE_URL must use the same Convex deployment.");
+    throw new Error(
+        "VITE_CONVEX_URL and VITE_CONVEX_SITE_URL must use the same Convex deployment.",
+    );
 }
 const convexSite = configuredSite ?? pairedConvexUrl(configuredApi, "cloud");
 const convex = configuredApi ?? expectedApi;
+
+function isLoopback(url: URL) {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+}
+
 function webOrigin(url: URL) {
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url))) {
         throw new Error("Extension endpoints require HTTPS or a loopback address.");
     }
     return url.origin;
@@ -44,9 +52,7 @@ function webOrigin(url: URL) {
 const websiteOrigin = webOrigin(website);
 const convexSiteOrigin = convexSite ? webOrigin(convexSite) : null;
 const convexOrigin = convex ? webOrigin(convex) : null;
-const extensionName = ["localhost", "127.0.0.1", "[::1]"].includes(website.hostname)
-    ? "SAPO (Local)"
-    : "SAPO";
+const extensionName = isLoopback(website) ? "SAPO (Local)" : "SAPO";
 const hostPermission = (url: URL) => `${url.protocol}//${url.hostname}/*`;
 const manifest = {
     manifest_version: 3,
@@ -60,11 +66,13 @@ const manifest = {
         default_icon: "sapo-icon.png",
     },
     icons: { 128: "sapo-icon.png" },
-    background: { service_worker: "background.js", type: "module" },
+    background: { service_worker: "background.js" },
     options_ui: { page: "models.html", open_in_tab: true },
     permissions: ["activeTab", "contextMenus", "offscreen", "scripting", "storage"],
     host_permissions: [
-        ...new Set([website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission)),
+        ...new Set(
+            [website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission),
+        ),
     ],
     optional_host_permissions: ["http://*/*", "https://*/*"],
     content_security_policy: {
@@ -79,12 +87,14 @@ const localWorker = await packageWllamaWorker();
 const build = await Bun.build({
     plugins: [localWorker.plugin],
     entrypoints: ["background", "content", "popup", "models", "offscreen"].map((name) =>
-        fileURLToPath(new URL(`./src/${name}.ts`, import.meta.url)),
+        fileURLToPath(new URL(`./src/${name}/index.ts`, root)),
     ),
     outdir: fileURLToPath(output),
+    naming: "[dir].js",
     format: "iife",
     target: "browser",
     env: "disable",
+    loader: { ".css": "text" },
     minify: { syntax: true, whitespace: true },
     define: {
         SAPO_WEBSITE_ORIGIN: JSON.stringify(websiteOrigin),
@@ -94,10 +104,19 @@ const build = await Bun.build({
 });
 if (!build.success) throw new Error(build.logs.join("\n"));
 
+const staticAssets: [source: string, destination: string][] = [
+    ["./src/popup/popup.html", "popup.html"],
+    ["./src/models/models.html", "models.html"],
+    ["./src/offscreen/offscreen.html", "offscreen.html"],
+    ["./src/styles/tokens.css", "tokens.css"],
+    ["./src/styles/ui.css", "ui.css"],
+    ["./src/styles/content.css", "content.css"],
+];
+
 await Promise.all([
     writeFile(new URL("manifest.json", output), JSON.stringify(manifest, null, 4) + "\n"),
-    ...["popup.html", "models.html", "offscreen.html", "ui.css", "content.css"].map((file) =>
-        cp(new URL(`./src/${file}`, import.meta.url), new URL(file, output)),
+    ...staticAssets.map(([source, destination]) =>
+        cp(new URL(source, root), new URL(destination, output)),
     ),
     writeFile(new URL("wllama-worker.js", output), localWorker.worker),
     cp(new URL("public/pwa/icons/app-192.png", web), new URL("sapo-icon.png", output)),
