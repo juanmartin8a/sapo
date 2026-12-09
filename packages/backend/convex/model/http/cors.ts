@@ -1,4 +1,5 @@
 import { parseString } from "../valueParsing";
+import { HTTP_ROUTES } from "../../constants/http";
 
 type CorsHeadersOptions = {
     contentType?: string;
@@ -31,6 +32,19 @@ export function getAllowedCorsOrigin(request: Request) {
 
     if (configuredOrigins.includes(requestOrigin)) {
         return requestOrigin;
+    }
+
+    if (/^chrome-extension:\/\/[a-p]{32}$/.test(requestOrigin)) {
+        const path = new URL(request.url).pathname;
+        const extensionOrigins = process.env.SAPO_EXTENSION_ORIGINS?.split(",").map((origin) =>
+            origin.trim()
+        );
+        if (
+            (path === HTTP_ROUTES.SAPOPINGUINO_TRANSLATE || path === HTTP_ROUTES.SAPOPINGUINO_RESPELL) &&
+            extensionOrigins?.includes(requestOrigin)
+        ) {
+            return requestOrigin;
+        }
     }
 
     return null;

@@ -1,0 +1,36 @@
+{
+    "name": "@sapo/extension",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "bun scripts/build.ts",
+        "check": "tsc --noEmit",
+        "typecheck": "tsc --noEmit",
+        "test": "tsx --test tests/*.test.ts",
+        "lint": "eslint . && prettier --check .",
+        "format": "prettier --write ."
+    },
+    "dependencies": {
+        "@sapo/backend": "workspace:*",
+        "@sapo/browser-ai": "workspace:*",
+        "@sapo/client-core": "workspace:*",
+        "@wllama/wllama": "3.13.0",
+        "convex": "1.51.0",
+        "jose": "^6.2.17"
+    },
+    "devDependencies": {
+        "@eslint/js": "^10.0.1",
+        "@types/chrome": "^0.1.43",
+        "@types/node": "^24.19.2",
+        "eslint": "^10.14.0",
+        "eslint-config-prettier": "^10.1.8",
+        "globals": "^17.14.0",
+        "prettier": "^3.10.0",
+        "tsx": "^4.23.15",
+        "typescript": "6.0.3",
+        "typescript-eslint": "^8.72.2"
+    },
+    "engines": {
+        "node": "24.x"
+    }
+}

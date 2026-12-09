@@ -1,0 +1,21 @@
+mark[data-sapo-passage] {
+    background: light-dark(#dce8cb, #3d3d3d) !important;
+    color: light-dark(#181a18, #f5f5f5) !important;
+    border-radius: 3px;
+    text-decoration: underline dotted currentColor;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+}
+mark[data-sapo-result] {
+    white-space: pre-wrap !important;
+    text-transform: none !important;
+}
+mark[data-sapo-passage][hidden] {
+    display: none !important;
+}
+mark[data-sapo-passage]:focus-visible {
+    outline: 2px solid light-dark(#66834e, #d4d4d4);
+    outline-offset: 1px;
+    text-decoration-style: solid;
+    text-decoration-thickness: 2px;
+}

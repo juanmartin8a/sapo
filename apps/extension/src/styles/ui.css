@@ -1,0 +1,496 @@
+@import url("./tokens.css");
+
+@font-face {
+    font-family: Tinos;
+    src: url(Tinos.woff2) format("woff2");
+    font-display: swap;
+}
+@font-face {
+    font-family: Tinos;
+    src: url(Tinos-Bold.woff2) format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+:root {
+    font:
+        13px/1.45 system-ui,
+        sans-serif;
+    color: var(--ink);
+    background: var(--surface);
+}
+*,
+*::after,
+*::before {
+    box-sizing: border-box;
+}
+[hidden] {
+    display: none !important;
+}
+body {
+    margin: 0;
+}
+.popup {
+    /* Chrome sizes the toolbar popup from this document's preferred width. */
+    width: 360px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+header,
+footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 17px;
+}
+header {
+    border-bottom: 1px solid var(--line);
+}
+footer {
+    border-top: 1px solid var(--line);
+}
+.wordmark {
+    font:
+        24px/1 Tinos,
+        Georgia,
+        serif;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.popup-header {
+    min-height: 56px;
+    padding: 8px 24px;
+    border-bottom: 0;
+}
+.popup-header .wordmark {
+    font-size: 18px;
+    font-weight: 700;
+}
+.popup-header .wordmark:hover {
+    opacity: 0.65;
+}
+main {
+    padding: 16px 17px;
+}
+.popup main {
+    padding: 16px 24px;
+}
+.popup footer {
+    padding: 8px 18px 8px 24px;
+    border-top: 0;
+}
+.popup:has(#home:not([hidden])) > footer {
+    min-height: 56px;
+    padding-inline: 24px;
+}
+#home {
+    display: grid;
+    gap: 16px;
+}
+h1,
+h2,
+p {
+    margin: 0;
+}
+h1 {
+    font:
+        25px/1.15 Tinos,
+        Georgia,
+        serif;
+    margin-bottom: 10px;
+}
+h2 {
+    font-size: 13px;
+    font-weight: 650;
+}
+.popup h1 {
+    font:
+        500 26px/1.15 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    letter-spacing: -0.04em;
+    margin-bottom: 14px;
+}
+button,
+input,
+select {
+    font: inherit;
+    color: inherit;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    min-height: 34px;
+    padding: 6px 9px;
+}
+button {
+    cursor: pointer;
+    font-weight: 550;
+}
+button:hover:not(:disabled) {
+    background: var(--raised);
+}
+button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+:where(a, button, input, select):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+.popup :where(input, select):focus-visible {
+    background: var(--raised);
+}
+button.primary {
+    background: var(--ink);
+    color: var(--surface);
+    border-color: var(--ink);
+}
+button.primary:hover:not(:disabled) {
+    opacity: 0.84;
+}
+.popup button {
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    font-weight: 500;
+}
+.popup button.quiet {
+    background: transparent;
+    border-color: transparent;
+}
+.popup button.quiet:hover:not(:disabled) {
+    background: var(--raised);
+}
+.popup button.raised {
+    background: light-dark(#f2f2f2, #222222);
+    border-color: transparent;
+}
+.popup button.raised:hover:not(:disabled) {
+    opacity: 0.84;
+}
+#account-button.account-identity {
+    background: transparent;
+    padding: 0;
+    font-weight: 400;
+}
+#account-button.account-identity:hover:not(:disabled) {
+    opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #account-button.account-identity {
+        transition: opacity 150ms;
+    }
+}
+.fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+.popup legend,
+.popup h2 {
+    padding: 0;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+.mode-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.popup .mode-switch button {
+    border: 0;
+}
+.mode-switch button:not([aria-pressed="true"]) {
+    background: transparent;
+}
+.mode-switch button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--surface);
+}
+.description {
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.popup .description {
+    font-size: 11.5px;
+}
+.home-group,
+.language-fields {
+    display: grid;
+    gap: 8px;
+}
+.switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-sizing: content-box;
+    min-height: 23px;
+    cursor: pointer;
+}
+.translate-first {
+    /* Center the label at the same height as the 38px Translate selector. */
+    padding-block-start: 7.5px;
+    padding-block-end: 8px;
+}
+.switch-row input {
+    appearance: none;
+    position: relative;
+    flex: 0 0 39px;
+    width: 39px;
+    height: 23px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--line);
+    cursor: pointer;
+}
+.switch-row input:checked {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.switch-row input::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 3px #0002;
+}
+.switch-row input:checked::before {
+    transform: translateX(16px);
+}
+@media (forced-colors: active) {
+    .switch-row input {
+        appearance: auto;
+        flex: none;
+        width: auto;
+        height: auto;
+    }
+    .switch-row input::before {
+        content: none;
+    }
+}
+#account-loading::after,
+.switch-row:has(input[data-loading]) > span::after {
+    content: "";
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+}
+.switch-row:has(input[data-loading]) > span::after {
+    margin-inline-start: 8px;
+    vertical-align: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #account-loading::after,
+    .switch-row:has(input[data-loading]) > span::after {
+        animation: spin 0.8s linear infinite;
+    }
+}
+@keyframes spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+label > :is(input, select) {
+    width: 100%;
+}
+.popup :is(label:has(> select), .language-control) {
+    position: relative;
+}
+.popup :is(label:has(> select), .language-control)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 15px;
+    width: 6px;
+    height: 6px;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-75%) rotate(45deg);
+    pointer-events: none;
+}
+.popup select {
+    appearance: none;
+    padding-inline-end: 36px;
+}
+@media (forced-colors: active) {
+    .popup select {
+        appearance: auto;
+        padding-inline-end: 9px;
+    }
+    .popup :is(label:has(> select), .language-control)::after {
+        content: none;
+    }
+}
+.row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 8px;
+    min-height: 49px;
+    padding: 4px 0;
+}
+#settings .row {
+    border-bottom: 1px solid var(--line);
+}
+.language-fields .row {
+    display: flex;
+    gap: 6px;
+    min-height: 0;
+    padding: 0;
+}
+#respell-fields .row {
+    padding-block: 3px;
+}
+.language-control {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+}
+.language-control > select {
+    field-sizing: content;
+    max-width: 100%;
+    text-overflow: ellipsis;
+}
+.row > select,
+.language-control > select {
+    min-width: 0;
+    min-height: 38px;
+    border-color: transparent;
+    border-radius: 10px;
+    font-weight: 500;
+    cursor: pointer;
+}
+#respell-fields select {
+    min-height: 34px;
+    padding-block: 4px;
+}
+.row > select:hover,
+.language-control > select:hover {
+    background: var(--raised);
+}
+.field-label {
+    color: var(--muted);
+}
+.appearance {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 8px;
+}
+.popup .appearance button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 80px;
+    padding: 12px 8px;
+    border-radius: 8px;
+    color: var(--muted);
+}
+.popup .appearance button[aria-pressed="true"] {
+    color: var(--ink);
+    background: var(--raised);
+    border-color: var(--ink);
+}
+.appearance svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+}
+#account {
+    min-width: 0;
+}
+#account-loading {
+    display: grid;
+    align-items: center;
+    min-height: 36px;
+    margin-inline-start: auto;
+}
+#account-button {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#account-retry {
+    flex: none;
+}
+.local-settings {
+    margin-top: 16px;
+}
+.local-settings h2 {
+    margin-bottom: 4px;
+}
+form {
+    display: grid;
+    gap: 8px;
+    padding-top: 5px;
+}
+.popup form {
+    padding-top: 10px;
+}
+.popup form > label {
+    grid-template-columns: 76px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+}
+.popup form .buttons {
+    justify-content: flex-end;
+}
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.status:not(:empty) {
+    margin-top: 9px;
+}
+.status[data-error="true"] {
+    color: var(--error);
+}
+#browser-model button {
+    margin-top: 8px;
+}
+.model-page {
+    width: min(100%, 550px);
+    margin: 28px auto;
+    padding-inline: 12px;
+}
+.model-page form {
+    margin: 14px 0;
+    gap: 12px;
+}
+.model-page input[type="file"] {
+    max-width: 100%;
+}
