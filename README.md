@@ -9,9 +9,9 @@ SAPO's mobile app, website, Chrome extension, and Convex backend live in one Git
 | `@sapo/mobile` | `apps/mobile` | Expo + React Native app, native projects, and EAS configuration |
 | `@sapo/web` | `apps/web` | TanStack Start + Solid 2 website, translator at `/`, and server-side Turso reader |
 | `@sapo/extension` | `apps/extension` | Chrome selection translation and respelling |
+| `@sapo/backend` | `apps/backend` | Convex functions, components, generated bindings, and prompt generation |
 | `@sapo/browser-ai` | `packages/browser-ai` | Shared browser and local server model integrations |
 | `@sapo/client-core` | `packages/client-core` | Pure shared streaming transport and client constants |
-| `@sapo/backend` | `packages/backend` | Convex functions, components, generated bindings, and prompt generation |
 
 The website uses Turso for the pronunciation database. The translator shares mobile accounts,
 subscription access, quotas, and the existing Convex deployment. Each workspace owns
@@ -42,7 +42,7 @@ website at `http://127.0.0.1:3000/`, including the translator at `/`.
 Private environment files belong in their workspace, never in Git:
 
 - `apps/mobile/.env.local`: existing `EXPO_PUBLIC_*` client configuration.
-- `packages/backend/.env.local`: `CONVEX_DEPLOYMENT` for the existing development
+- `apps/backend/.env.local`: `CONVEX_DEPLOYMENT` for the existing development
   deployment (or the appropriate Convex CLI credentials in CI). Server secrets
   remain in the Convex dashboard, separately for each deployment.
 - `apps/web/.env.local`: private Turso settings, public Convex deployment URLs
@@ -74,13 +74,13 @@ remain committed and must be regenerated with the Convex CLI, not edited manuall
 
 ## Prompts and backend
 
-Edit Markdown in `packages/backend/convex/prompts`, then run
+Edit Markdown in `apps/backend/convex/prompts`, then run
 `bun run prompts:generate`. Commit the Markdown and its generated bundle together.
 `bun run convex:dev` and `bun run convex:deploy` generate prompts automatically.
 `bun run convex:codegen` runs code generation from the backend workspace.
 
-See [backend configuration](packages/backend/convex/CONFIGURATION.md) and
-[prompt configuration](packages/backend/convex/prompts/README.md).
+See [backend configuration](apps/backend/convex/CONFIGURATION.md) and
+[prompt configuration](apps/backend/convex/prompts/README.md).
 
 ## Deployment
 
@@ -115,7 +115,7 @@ combined histories; use `git log -m --follow -- <path>` when tracing a moved fil
 The `-m` option compares merges with each parent so Git can follow backend and
 website files across their import into the monorepo.
 Convex is now ordinary tracked source, with its original license retained in
-`packages/backend/convex/LICENSE`; no submodule initialization is needed.
+`apps/backend/convex/LICENSE`; no submodule initialization is needed.
 
 ## Web application
 

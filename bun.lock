@@ -5,6 +5,33 @@
     "": {
       "name": "sapo",
     },
+    "apps/backend": {
+      "name": "@sapo/backend",
+      "version": "0.0.0",
+      "dependencies": {
+        "@better-auth/expo": "~1.7.30",
+        "@convex-dev/better-auth": "^0.13.1",
+        "@convex-dev/rate-limiter": "^0.4.3",
+        "@convex-dev/resend": "^0.2.10",
+        "@convex-dev/workpool": "^0.5.1",
+        "better-auth": "~1.7.30",
+        "convex": "^1.51.2",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@babel/core": "^7.29.13",
+        "@babel/plugin-transform-modules-commonjs": "^7.29.14",
+        "@babel/preset-typescript": "^7.29.7",
+        "@jest/globals": "^30.5.2",
+        "@types/jest": "^30.0.0",
+        "@types/node": "24.19.2",
+        "babel-jest": "^30.5.2",
+        "eslint": "^9.39.5",
+        "eslint-config-expo": "~58.0.4",
+        "jest": "^30.5.2",
+        "typescript": "6.0.3",
+      },
+    },
     "apps/extension": {
       "name": "@sapo/extension",
       "dependencies": {
@@ -124,33 +151,6 @@
         "typescript": "6.0.3",
         "typescript-eslint": "^8.72.2",
         "vite": "8.3.8",
-      },
-    },
-    "packages/backend": {
-      "name": "@sapo/backend",
-      "version": "0.0.0",
-      "dependencies": {
-        "@better-auth/expo": "~1.7.30",
-        "@convex-dev/better-auth": "^0.13.1",
-        "@convex-dev/rate-limiter": "^0.4.3",
-        "@convex-dev/resend": "^0.2.10",
-        "@convex-dev/workpool": "^0.5.1",
-        "better-auth": "~1.7.30",
-        "convex": "^1.51.2",
-        "zod": "4.6.7",
-      },
-      "devDependencies": {
-        "@babel/core": "^7.29.13",
-        "@babel/plugin-transform-modules-commonjs": "^7.29.14",
-        "@babel/preset-typescript": "^7.29.7",
-        "@jest/globals": "^30.5.2",
-        "@types/jest": "^30.0.0",
-        "@types/node": "24.19.2",
-        "babel-jest": "^30.5.2",
-        "eslint": "^9.39.5",
-        "eslint-config-expo": "~58.0.4",
-        "jest": "^30.5.2",
-        "typescript": "6.0.3",
       },
     },
     "packages/browser-ai": {
@@ -848,7 +848,7 @@
 
     "@rtsao/scc": ["@rtsao/scc@1.1.0", "", {}, "sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g=="],
 
-    "@sapo/backend": ["@sapo/backend@workspace:packages/backend"],
+    "@sapo/backend": ["@sapo/backend@workspace:apps/backend"],
 
     "@sapo/browser-ai": ["@sapo/browser-ai@workspace:packages/browser-ai"],
 

@@ -18,7 +18,7 @@ The backend no longer reads `OPENAI_API_KEY`, `OPENAI_SAPOPINGUINO_PROMPT_ID`, `
 
 ## Editing and deploying prompts
 
-Edit `respell.md` or `translate.md`, then run `bun run prompts:generate` from the monorepo root. Commit the Markdown and `packages/backend/convex/model/sapopinguino/prompts.generated.ts` together in the monorepo. The generated module is required because the Convex isolate has no runtime filesystem access and the installed bundler has no Markdown loader. Never edit it manually.
+Edit `respell.md` or `translate.md`, then run `bun run prompts:generate` from the monorepo root. Commit the Markdown and `apps/backend/convex/model/sapopinguino/prompts.generated.ts` together in the monorepo. The generated module is required because the Convex isolate has no runtime filesystem access and the installed bundler has no Markdown loader. Never edit it manually.
 
 Use `bun run convex:dev` or `bun run convex:deploy` from the monorepo root to regenerate before starting Convex. After subsequent Markdown edits during a running dev session, rerun `bun run prompts:generate`. If invoking the Convex CLI directly, generate first. `bun run prompts:check` and the provider test detect stale bundles.
 

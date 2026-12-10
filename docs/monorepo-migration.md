@@ -1,7 +1,7 @@
 # Monorepo migration
 
 The monorepo uses Bun workspaces with mobile at `apps/mobile`, the TanStack Start + Solid 2
-website at `apps/web`, and the Convex project at `packages/backend`.
+website at `apps/web`, and the Convex project at `apps/backend`.
 
 ## History and source preservation
 
