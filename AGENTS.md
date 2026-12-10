@@ -10,8 +10,9 @@
 - Keep mobile `app/` limited to routes and layouts; screens and UI belong in
   `components/`. Stores, hooks, providers, and integrations retain their own dirs.
 - Convex is ordinary tracked source under `packages/backend/convex`, not a Git
-  submodule. Its Better Auth, operations, subscriptions, and Resend components
-  retain their existing boundaries.
+  submodule. It uses standard official Convex components (`@convex-dev/better-auth`,
+  `@convex-dev/resend`, `@convex-dev/rate-limiter`, and `@convex-dev/workpool`)
+  with application tables in root `packages/backend/convex/schema.ts`.
 - Mobile imports `@sapo/backend/api` and `@sapo/backend/constants/*`; do not add
   client imports of backend implementations. The website uses Turso; its translator uses the same Convex deployment as mobile.
 - Mobile and translator share pure constants and streaming through `@sapo/client-core`.

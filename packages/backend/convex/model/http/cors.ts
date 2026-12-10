@@ -1,70 +1,76 @@
-import { parseString } from "../valueParsing";
 import { HTTP_ROUTES } from "../../constants/http";
+import { parseString } from "../valueParsing";
 
 type CorsHeadersOptions = {
     contentType?: string;
     cacheControl?: string;
     allowedMethods: string;
-    allowedHeaders?: string;
     extraHeaders?: Record<string, string>;
 };
 
-function getConfiguredClientOrigins() {
-    const clientOrigin = parseString(process.env.CLIENT_ORIGIN);
+const EXTENSION_ORIGIN_PATTERN = /^chrome-extension:\/\/[a-p]{32}$/;
 
-    if (!clientOrigin) {
-        return [] as string[];
-    }
-
-    return clientOrigin
-        .split(",")
-        .map((origin) => parseString(origin))
-        .filter((origin): origin is string => typeof origin === "string");
+function normalizeOrigin(origin: string): string {
+    return origin.trim().replace(/\/+$/, "");
 }
 
-export function getAllowedCorsOrigin(request: Request) {
-    const requestOrigin = request.headers.get("origin");
-    const configuredOrigins = getConfiguredClientOrigins();
+function parseConfiguredOrigins(rawValue: string | undefined): string[] {
+    const value = parseString(rawValue);
+    if (!value) {
+        return [];
+    }
 
-    if (!requestOrigin) {
+    return value
+        .split(",")
+        .map(normalizeOrigin)
+        .filter((origin) => origin.length > 0);
+}
+
+export function getAllowedCorsOrigin(request: Request): string | null {
+    const rawRequestOrigin = request.headers.get("origin");
+    if (!rawRequestOrigin) {
         return null;
     }
 
-    if (configuredOrigins.includes(requestOrigin)) {
-        return requestOrigin;
+    const requestOrigin = normalizeOrigin(rawRequestOrigin);
+    if (parseConfiguredOrigins(process.env.CLIENT_ORIGIN).includes(requestOrigin)) {
+        return rawRequestOrigin;
     }
 
-    if (/^chrome-extension:\/\/[a-p]{32}$/.test(requestOrigin)) {
+    if (EXTENSION_ORIGIN_PATTERN.test(requestOrigin)) {
         const path = new URL(request.url).pathname;
-        const extensionOrigins = process.env.SAPO_EXTENSION_ORIGINS?.split(",").map((origin) =>
-            origin.trim()
-        );
+        const isAiRoute =
+            path === HTTP_ROUTES.SAPOPINGUINO_TRANSLATE ||
+            path === HTTP_ROUTES.SAPOPINGUINO_RESPELL;
         if (
-            (path === HTTP_ROUTES.SAPOPINGUINO_TRANSLATE || path === HTTP_ROUTES.SAPOPINGUINO_RESPELL) &&
-            extensionOrigins?.includes(requestOrigin)
+            isAiRoute &&
+            parseConfiguredOrigins(process.env.SAPO_EXTENSION_ORIGINS).includes(requestOrigin)
         ) {
-            return requestOrigin;
+            return rawRequestOrigin;
         }
     }
 
     return null;
 }
 
-export function isAllowedCorsRequest(request: Request) {
+export function isAllowedCorsRequest(request: Request): boolean {
     return !request.headers.get("origin") || getAllowedCorsOrigin(request) !== null;
 }
 
-export function buildCorsResponseHeaders(request: Request, options: CorsHeadersOptions) {
+export function buildCorsResponseHeaders(
+    request: Request,
+    options: CorsHeadersOptions
+): Headers {
     const headers = new Headers({
         ...(options.contentType ? { "Content-Type": options.contentType } : {}),
         ...(options.cacheControl ? { "Cache-Control": options.cacheControl } : {}),
         "Access-Control-Allow-Methods": options.allowedMethods,
-        "Access-Control-Allow-Headers": options.allowedHeaders ?? "Content-Type, Authorization",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
         Vary: "Origin",
         ...(options.extraHeaders ?? {}),
     });
-    const allowedOrigin = getAllowedCorsOrigin(request);
 
+    const allowedOrigin = getAllowedCorsOrigin(request);
     if (allowedOrigin) {
         headers.set("Access-Control-Allow-Origin", allowedOrigin);
     }

@@ -1,166 +1,307 @@
-import { components } from "../../_generated/api";
+import { internal } from "../../_generated/api";
+import type { Id } from "../../_generated/dataModel";
 import type { ActionCtx } from "../../_generated/server";
-import type { Id } from "../../subscriptions/_generated/dataModel";
 import {
     SUBSCRIPTION_QUOTA_ERROR_CODES,
+    SUBSCRIPTION_REQUIRED_MESSAGE,
     type SubscriptionUsageOperation,
 } from "../../constants/subscriptions";
+import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
+import { jsonResponse } from "../http/responses";
+import { reconcileSubscriptionForUsage } from "../subscriptions/sync";
+import { parseSapopinguinoRequest, type ParsedSapopinguinoRequest } from "./input";
 
-export type SapopinguinoQuotaOperation = SubscriptionUsageOperation;
-export type SapopinguinoQuotaOutcome = "completed" | "failed";
+type ResponseHeadersFactory = (request: Request) => Headers;
 
-type UntypedMutationRunner = {
-    runMutation: (mutation: unknown, args: Record<string, unknown>) => Promise<unknown>;
+type QuotaStreamControls = {
+    signal: AbortSignal;
+    abort: () => void;
+    ensureQuotaCharged: () => Promise<boolean>;
+    hasChargedQuota: () => boolean;
+    enqueueText: (text: string) => boolean;
 };
 
-const subscriptionsWebhook = components.subscriptions.webhook as Record<string, unknown>;
-
-type ReserveSapopinguinoQuotaResult =
-    | {
-          status: "reserved";
-          usageEventId: Id<"usage_events">;
-      }
-    | {
-          status: "blocked";
-          httpStatus: 403 | 409 | 429;
-          reason: string;
-      }
-    | {
-          status: "error";
-      };
-
-function logUnexpectedQuotaTransition(event: string, result: unknown) {
-    console.error(
-        JSON.stringify({
-            event,
-            result,
-        })
-    );
+function quotaJsonErrorHeaders(
+    request: Request,
+    getResponseHeaders: ResponseHeadersFactory
+): Headers {
+    const headers = getResponseHeaders(request);
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    headers.set("Cache-Control", "no-store");
+    headers.delete("Connection");
+    headers.delete("X-Accel-Buffering");
+    return headers;
 }
 
-export function buildSapopinguinoQuotaRequestId(
-    operation: SapopinguinoQuotaOperation,
-    streamId: string
-) {
-    return `${operation}:${streamId}`;
-}
+function buildQuotaErrorResponse(
+    request: Request,
+    reason: string,
+    getResponseHeaders: ResponseHeadersFactory,
+    retryAfterMs?: number
+): Response {
+    const headersFactory = (req: Request) => quotaJsonErrorHeaders(req, getResponseHeaders);
 
-export function resolveSapopinguinoInputCharacterCount(input: string) {
-    // Request preparation already extracted the user text from the transport payload.
-    return Array.from(input).length;
-}
-
-export async function reserveSapopinguinoQuota(
-    ctx: ActionCtx,
-    args: {
-        userId: string;
-        operation: SapopinguinoQuotaOperation;
-        input: string;
-        streamId: string;
+    switch (reason) {
+        case "subscription_required":
+            return jsonResponse(
+                request,
+                403,
+                {
+                    error: SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED,
+                    message: SUBSCRIPTION_REQUIRED_MESSAGE,
+                },
+                headersFactory
+            );
+        case "deletion_in_progress":
+            return jsonResponse(
+                request,
+                409,
+                {
+                    error: SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS,
+                    message: "Account deletion is in progress.",
+                },
+                headersFactory
+            );
+        case "input_limit_exceeded":
+            return jsonResponse(
+                request,
+                429,
+                {
+                    error: SUBSCRIPTION_QUOTA_ERROR_CODES.INPUT_LIMIT_EXCEEDED,
+                    message: "Input limit reached.",
+                },
+                headersFactory
+            );
+        case "monthly_limit_exceeded":
+            return jsonResponse(
+                request,
+                429,
+                {
+                    error: SUBSCRIPTION_QUOTA_ERROR_CODES.MONTHLY_LIMIT_EXCEEDED,
+                    message: "Quota limit reached.",
+                },
+                headersFactory
+            );
+        case "request_rate_limited": {
+            const extraHeaders: Record<string, string> = {};
+            if (typeof retryAfterMs === "number" && retryAfterMs > 0) {
+                extraHeaders["Retry-After"] = String(Math.max(1, Math.ceil(retryAfterMs / 1000)));
+            }
+            return jsonResponse(
+                request,
+                429,
+                {
+                    error: SUBSCRIPTION_QUOTA_ERROR_CODES.REQUEST_RATE_LIMITED,
+                    message: "Too many requests. Please wait a moment and try again.",
+                },
+                headersFactory,
+                extraHeaders
+            );
+        }
+        case "duplicate_req_id":
+            return jsonResponse(request, 409, { error: "duplicate_req_id" }, headersFactory);
+        case "invalid_input":
+            return jsonResponse(request, 400, { error: "invalid_input" }, headersFactory);
+        default:
+            return jsonResponse(
+                request,
+                503,
+                { error: "service_unavailable", message: "Please try again in a moment." },
+                headersFactory
+            );
     }
-): Promise<ReserveSapopinguinoQuotaResult> {
-    const inputCharCount = resolveSapopinguinoInputCharacterCount(args.input);
-    const nowMs = Date.now();
-    const mutationRunner = ctx as ActionCtx & UntypedMutationRunner;
+}
 
-    let reservationResult:
-        | {
-              allowed: true;
-              usage_event_id: Id<"usage_events">;
-          }
-        | {
-              allowed: false;
-              reason: string;
-          };
+export async function prepareAndReserveSapopinguinoQuota(
+    ctx: ActionCtx,
+    request: Request,
+    auth: AuthenticatedHttpContext,
+    options: {
+        operation: SubscriptionUsageOperation;
+        allowPipelineOptions: boolean;
+        getResponseHeaders: ResponseHeadersFactory;
+    }
+): Promise<
+    | {
+          ok: true;
+          parsed: ParsedSapopinguinoRequest;
+          reservationId: Id<"usage_reservations">;
+      }
+    | { ok: false; response: Response }
+> {
+    const parsedResult = await parseSapopinguinoRequest(request, {
+        allowPipelineOptions: options.allowPipelineOptions,
+    });
+    if (!parsedResult.ok) {
+        return {
+            ok: false,
+            response: jsonResponse(
+                request,
+                parsedResult.status,
+                { error: parsedResult.status === 413 ? "payload_too_large" : "invalid_body" },
+                (req) => quotaJsonErrorHeaders(req, options.getResponseHeaders)
+            ),
+        };
+    }
 
     try {
-        reservationResult = (await mutationRunner.runMutation(
-            subscriptionsWebhook.reserveSubscriptionQuotaUsage,
-            {
-                req_id: buildSapopinguinoQuotaRequestId(args.operation, args.streamId),
-                user_id: args.userId,
-                operation: args.operation,
-                input_char_count: inputCharCount,
-                now_ms: nowMs,
-            }
-        )) as typeof reservationResult;
+        const access = await reconcileSubscriptionForUsage(ctx, auth.userId);
+        if (!access.ok) {
+            return {
+                ok: false,
+                response: buildQuotaErrorResponse(
+                    request,
+                    access.reason,
+                    options.getResponseHeaders
+                ),
+            };
+        }
+
+        const charCount = Array.from(parsedResult.data.userInput).length;
+        const reservation = await ctx.runMutation(internal.subscriptions.reserveQuotaUsage, {
+            user_id: auth.userId,
+            req_id: parsedResult.data.streamId,
+            operation: options.operation,
+            input_char_count: charCount,
+        });
+
+        if (!reservation.ok) {
+            return {
+                ok: false,
+                response: buildQuotaErrorResponse(
+                    request,
+                    reservation.reason,
+                    options.getResponseHeaders,
+                    "retry_after_ms" in reservation ? reservation.retry_after_ms : undefined
+                ),
+            };
+        }
+
+        return {
+            ok: true,
+            parsed: parsedResult.data,
+            reservationId: reservation.reservation_id,
+        };
     } catch (error) {
-        console.error("Failed to reserve sapopinguino quota:", error);
-
+        console.error("Failed to prepare Sapopinguino request:", error);
         return {
-            status: "error",
+            ok: false,
+            response: buildQuotaErrorResponse(
+                request,
+                "service_unavailable",
+                options.getResponseHeaders
+            ),
         };
     }
-
-    if (!reservationResult.allowed) {
-        const httpStatus =
-            reservationResult.reason === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED
-                ? 403
-                : reservationResult.reason === "duplicate_req_id" ||
-                    reservationResult.reason === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS
-                  ? 409
-                  : 429;
-
-        return {
-            status: "blocked",
-            httpStatus,
-            reason: reservationResult.reason,
-        };
-    }
-
-    return {
-        status: "reserved",
-        usageEventId: reservationResult.usage_event_id,
-    };
 }
 
-export async function chargeSapopinguinoQuota(
+export function createQuotaReadableStream(
     ctx: ActionCtx,
-    usageEventId: Id<"usage_events">
-) {
-    const mutationRunner = ctx as ActionCtx & UntypedMutationRunner;
-    const result = (await mutationRunner.runMutation(subscriptionsWebhook.chargeSubscriptionQuotaUsage, {
-        usage_event_id: usageEventId,
-        now_ms: Date.now(),
-    })) as { status: string };
-
-    if (result.status === "charged" || result.status === "already_charged") {
-        return true;
-    }
-
-    logUnexpectedQuotaTransition("sapopinguino_quota_charge_unexpected_state", result);
-    return false;
-}
-
-export async function finalizeSapopinguinoQuota(
-    ctx: ActionCtx,
+    request: Request,
     args: {
-        usageEventId: Id<"usage_events">;
-        outcome: SapopinguinoQuotaOutcome;
-        logContext: string;
+        reservationId: Id<"usage_reservations">;
+        onUnexpectedError: (enqueueText: (text: string) => boolean) => void;
+        run: (controls: QuotaStreamControls) => Promise<void>;
     }
-) {
-    const mutationRunner = ctx as ActionCtx & UntypedMutationRunner;
+): ReadableStream<Uint8Array> {
+    const encoder = new TextEncoder();
+    const upstream = new AbortController();
+    let hasChargedQuota = false;
+    let released = false;
+    let runPromise: Promise<void> | null = null;
 
-    try {
-        const result = (await mutationRunner.runMutation(
-            args.outcome === "completed"
-                ? subscriptionsWebhook.completeSubscriptionQuotaUsage
-                : subscriptionsWebhook.markSubscriptionQuotaUsageFailed,
-            {
-                usage_event_id: args.usageEventId,
-                now_ms: Date.now(),
-            }
-        )) as { status: string };
+    const releaseIfUncharged = async () => {
+        if (hasChargedQuota || released) {
+            return;
+        }
+        released = true;
+        await ctx
+            .runMutation(internal.subscriptions.releaseQuotaUsage, {
+                reservation_id: args.reservationId,
+            })
+            .catch((error) => {
+                console.error("Failed to release quota reservation:", error);
+            });
+    };
 
-        if (result.status === args.outcome) {
+    const ensureQuotaCharged = async (): Promise<boolean> => {
+        if (upstream.signal.aborted) {
+            return false;
+        }
+        if (hasChargedQuota) {
             return true;
         }
 
-        logUnexpectedQuotaTransition("sapopinguino_quota_finalize_unexpected_state", result);
-    } catch (error) {
-        console.error(`Failed to finalize ${args.logContext} quota:`, error);
-    }
+        try {
+            const result = await ctx.runMutation(internal.subscriptions.chargeQuotaUsage, {
+                reservation_id: args.reservationId,
+            });
+            if (result.charged) {
+                hasChargedQuota = true;
+                return true;
+            }
+            return false;
+        } catch (error) {
+            console.error("Failed to charge quota reservation:", error);
+            return false;
+        }
+    };
 
-    return false;
+    const onRequestAbort = () => upstream.abort();
+
+    return new ReadableStream<Uint8Array>({
+        start(controller) {
+            if (request.signal.aborted) {
+                upstream.abort();
+            } else {
+                request.signal.addEventListener("abort", onRequestAbort, { once: true });
+            }
+
+            const enqueueText = (text: string): boolean => {
+                if (upstream.signal.aborted) {
+                    return false;
+                }
+                try {
+                    controller.enqueue(encoder.encode(text));
+                    return true;
+                } catch {
+                    return false;
+                }
+            };
+
+            runPromise = (async () => {
+                try {
+                    await args.run({
+                        signal: upstream.signal,
+                        abort: () => upstream.abort(),
+                        ensureQuotaCharged,
+                        hasChargedQuota: () => hasChargedQuota,
+                        enqueueText,
+                    });
+                } catch (error) {
+                    if (!upstream.signal.aborted) {
+                        console.error("Sapopinguino stream error:", error);
+                        args.onUnexpectedError(enqueueText);
+                    }
+                } finally {
+                    await releaseIfUncharged();
+                    request.signal.removeEventListener("abort", onRequestAbort);
+                    upstream.abort();
+                    try {
+                        controller.close();
+                    } catch {
+                        // Stream may already be closed or errored by client disconnect.
+                    }
+                }
+            })();
+        },
+        async cancel() {
+            upstream.abort();
+            if (runPromise) {
+                await runPromise.catch(() => null);
+            } else {
+                await releaseIfUncharged();
+            }
+        },
+    });
 }

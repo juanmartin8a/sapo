@@ -1,143 +1,267 @@
 import type { ActionCtx } from "../../_generated/server";
-import { buildCorsResponseHeaders } from "../http/cors";
-import { handleCorsOptionsRequest } from "../http/responses";
-import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
-import { TokenParser } from "./tokenParser";
-import { prepareSapopinguinoRequest } from "./requestPreparation";
-import { createSapopinguinoQuotaStream } from "./quotaStream";
-import { streamRespellPipeline } from "./respellPipeline";
-import { tryEnqueueStreamOutput } from "./streamOutput";
 import {
     KEEP_ALIVE_CONNECTION,
     POST_OPTIONS_METHODS,
     SAPOPINGUINO_STREAM_CACHE_CONTROL,
 } from "../../constants/http";
+import { STREAM_END_MARKER, STREAM_ERROR_MARKER } from "../../constants/sapopinguino";
 import { SUBSCRIPTION_USAGE_OPERATIONS } from "../../constants/subscriptions";
-import {
-    STREAM_END_MARKER,
-    STREAM_ERROR_MARKER,
-} from "../../constants/sapopinguino";
+import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
+import { buildCorsResponseHeaders } from "../http/cors";
+import { handleCorsOptionsRequest } from "../http/responses";
+import { isRecord } from "../valueParsing";
+import { streamCloudflareAI } from "./cloudflareAi";
+import { AUTO_DETECT_LANGUAGE, isSupportedLanguage, type SupportedLanguage } from "./input";
+import { TokenParser, TranslationPreviewParser } from "./parsers";
+import { createQuotaReadableStream, prepareAndReserveSapopinguinoQuota } from "./quota";
 
+const MAX_PIPELINE_TRANSLATION_CHARS = 65_536;
+const MAX_PIPELINE_RAW_JSON_CHARS = MAX_PIPELINE_TRANSLATION_CHARS * 6 + 1024;
 const PIPELINE_KEEP_ALIVE_INTERVAL_MS = 10_000;
 
-export function responseHeaders(
-    request: Request,
-    contentType = "text/plain; charset=utf-8",
-    extraHeaders: Record<string, string> = {}
-) {
+export function respellResponseHeaders(request: Request): Headers {
     return buildCorsResponseHeaders(request, {
-        contentType,
+        contentType: "text/plain; charset=utf-8",
         cacheControl: SAPOPINGUINO_STREAM_CACHE_CONTROL,
         allowedMethods: POST_OPTIONS_METHODS,
         extraHeaders: {
             Connection: KEEP_ALIVE_CONNECTION,
-            ...extraHeaders,
         },
     });
 }
 
-function enqueueLine(controller: ReadableStreamDefaultController<Uint8Array>, encoder: TextEncoder, line: string) {
-    return tryEnqueueStreamOutput(controller, encoder, `${line}\n`);
+export async function handleSapopinguinoRespellOptions(
+    _ctx: ActionCtx,
+    request: Request
+): Promise<Response> {
+    return handleCorsOptionsRequest(request, respellResponseHeaders);
 }
 
-export async function handleSapopinguinoOptionsRequest(_ctx: ActionCtx, request: Request) {
-    return handleCorsOptionsRequest(request, responseHeaders);
+async function runTranslateStage(args: {
+    payload: string;
+    detectSourceLanguage: boolean;
+    signal: AbortSignal;
+    onPreviewDelta: (delta: string) => Promise<boolean>;
+}): Promise<
+    | { ok: true; translation: string; detectedSourceLanguage?: SupportedLanguage }
+    | { ok: false; reason: "source_undetermined" | "aborted" }
+> {
+    const previewParser = args.detectSourceLanguage ? new TranslationPreviewParser() : null;
+    let rawOutput = "";
+    let translation = "";
+
+    for await (const delta of streamCloudflareAI({
+        input: args.payload,
+        operation: "translate",
+        pipelineTranslation: true,
+        detectSourceLanguage: args.detectSourceLanguage,
+        signal: args.signal,
+    })) {
+        if (previewParser) {
+            rawOutput += delta;
+            if (rawOutput.length > MAX_PIPELINE_RAW_JSON_CHARS) {
+                throw new Error("Pipeline translation JSON exceeded maximum length");
+            }
+
+            const previewDelta = previewParser.consume(delta);
+            if (previewDelta.length > 0) {
+                translation += previewDelta;
+                if (translation.length > MAX_PIPELINE_TRANSLATION_CHARS) {
+                    throw new Error("Pipeline translation exceeded maximum length");
+                }
+                if (!(await args.onPreviewDelta(previewDelta))) {
+                    return { ok: false, reason: "aborted" };
+                }
+            }
+        } else {
+            translation += delta;
+            if (translation.length > MAX_PIPELINE_TRANSLATION_CHARS) {
+                throw new Error("Pipeline translation exceeded maximum length");
+            }
+            if (delta.length > 0 && !(await args.onPreviewDelta(delta))) {
+                return { ok: false, reason: "aborted" };
+            }
+        }
+    }
+
+    if (previewParser) {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(rawOutput);
+        } catch {
+            throw new Error("Pipeline translation stage returned invalid JSON");
+        }
+
+        if (
+            !isRecord(parsed) ||
+            typeof parsed.detectedSourceLanguage !== "string" ||
+            typeof parsed.translation !== "string"
+        ) {
+            throw new Error("Pipeline translation stage returned unexpected shape");
+        }
+
+        if (!isSupportedLanguage(parsed.detectedSourceLanguage)) {
+            return { ok: false, reason: "source_undetermined" };
+        }
+
+        if (parsed.translation.trim().length === 0) {
+            throw new Error("Pipeline translation stage returned empty output");
+        }
+
+        if (!previewParser.isSourceUnsupported() && parsed.translation !== translation) {
+            throw new Error("Pipeline translation preview mismatch");
+        }
+
+        return {
+            ok: true,
+            translation: parsed.translation,
+            detectedSourceLanguage: parsed.detectedSourceLanguage,
+        };
+    }
+
+    if (translation.trim().length === 0) {
+        throw new Error("Pipeline translation stage returned empty output");
+    }
+
+    return { ok: true, translation };
 }
 
-export async function handleSapopinguinoRequest(
+export async function handleSapopinguinoRespell(
     ctx: ActionCtx,
     request: Request,
     auth: AuthenticatedHttpContext
-) {
-    const preparedRequest = await prepareSapopinguinoRequest(ctx, request, auth, {
+): Promise<Response> {
+    const prepared = await prepareAndReserveSapopinguinoQuota(ctx, request, auth, {
         operation: SUBSCRIPTION_USAGE_OPERATIONS.RESPELL,
-        error_body: STREAM_ERROR_MARKER,
-        method_not_allowed_content_type: "text/plain; charset=utf-8",
-        get_response_headers: responseHeaders,
+        allowPipelineOptions: true,
+        getResponseHeaders: respellResponseHeaders,
     });
-    if (!preparedRequest.ok) {
-        return preparedRequest.response;
+    if (!prepared.ok) {
+        return prepared.response;
     }
 
-    const { input, translateThenRespell, respellLanguage, usage_event_id: usageEventId } = preparedRequest;
+    const { parsed, reservationId } = prepared;
 
-    const encoder = new TextEncoder();
-    const stream = createSapopinguinoQuotaStream(ctx, request, {
-        usage_event_id: usageEventId,
-        log_context: "sapopinguino stream",
-        run: async ({ controller, upstream, ensureQuotaCharged, hasChargedQuota }) => {
-            const tokenParser = new TokenParser();
-            // Empty lines keep the existing line protocol alive without emitting output tokens.
-            const keepAlive = translateThenRespell ? setInterval(() => {
-                if (!enqueueLine(controller, encoder, "")) {
-                    upstream.abort();
-                }
-            }, PIPELINE_KEEP_ALIVE_INTERVAL_MS) : null;
+    const stream = createQuotaReadableStream(ctx, request, {
+        reservationId,
+        onUnexpectedError: (enqueueText) => {
+            enqueueText(`${STREAM_ERROR_MARKER}\n`);
+        },
+        run: async ({ signal, abort, ensureQuotaCharged, enqueueText }) => {
+            const enqueueLine = (line: string) => enqueueText(`${line}\n`);
+            const keepAlive = parsed.translateThenRespell
+                ? setInterval(() => {
+                      if (!enqueueText("\n")) {
+                          abort();
+                      }
+                  }, PIPELINE_KEEP_ALIVE_INTERVAL_MS)
+                : null;
+
             try {
-                return await streamRespellPipeline({
-                    input,
-                    translateThenRespell,
-                    respellLanguage,
-                    onTranslation: async (value) => {
-                        if (!enqueueLine(controller, encoder, JSON.stringify({ type: "translation_preview", value }))) {
-                            upstream.abort();
-                            upstream.signal.throwIfAborted();
-                        }
-                    },
-                    onRespellStart: () => {
-                        if (!enqueueLine(controller, encoder, JSON.stringify({ type: "respell_start" }))) {
-                            upstream.abort();
-                            upstream.signal.throwIfAborted();
-                        }
-                    },
-                    onSourceUndetermined: () => {
-                        enqueueLine(controller, encoder, JSON.stringify({ type: "source_undetermined" }));
-                    },
-                    signal: upstream.signal,
-                    onDelta: async (delta) => {
-                        const parsedTokens = tokenParser.consume(delta);
-                        if (parsedTokens.length === 0) {
-                            return "continue";
-                        }
+                let respellInputPayload = parsed.payload;
 
-                        if (!(await ensureQuotaCharged())) {
-                            enqueueLine(controller, encoder, STREAM_ERROR_MARKER);
-                            return "errored";
-                        }
+                if (parsed.translateThenRespell) {
+                    const needsDetection =
+                        parsed.respellLanguage === "Source" &&
+                        parsed.inputLanguage === AUTO_DETECT_LANGUAGE;
 
-                        for (const token of parsedTokens) {
-                            if (!enqueueLine(controller, encoder, JSON.stringify(token))) {
-                                upstream.abort();
-                                return "errored";
+                    const stage1 = await runTranslateStage({
+                        payload: parsed.payload,
+                        detectSourceLanguage: needsDetection,
+                        signal,
+                        onPreviewDelta: async (value) => {
+                            // Charge quota as soon as paid GPT-6 Luna output begins streaming.
+                            if (!(await ensureQuotaCharged())) {
+                                enqueueLine(STREAM_ERROR_MARKER);
+                                return false;
                             }
-                        }
+                            if (
+                                !enqueueLine(
+                                    JSON.stringify({ type: "translation_preview", value })
+                                )
+                            ) {
+                                abort();
+                                return false;
+                            }
+                            return true;
+                        },
+                    });
 
-                        return "continue";
-                    },
-                    onCompleted: () => {
-                        enqueueLine(
-                            controller,
-                            encoder,
-                            hasChargedQuota() ? STREAM_END_MARKER : STREAM_ERROR_MARKER
-                        );
-                    },
-                    onErrored: () => {
-                        enqueueLine(controller, encoder, STREAM_ERROR_MARKER);
-                    },
-                });
+                    if (!stage1.ok) {
+                        if (stage1.reason === "source_undetermined") {
+                            enqueueLine(JSON.stringify({ type: "source_undetermined" }));
+                            enqueueLine(STREAM_ERROR_MARKER);
+                        }
+                        return;
+                    }
+
+                    const resolvedRespellTarget =
+                        parsed.respellLanguage === "Source"
+                            ? (stage1.detectedSourceLanguage ??
+                              (parsed.inputLanguage === AUTO_DETECT_LANGUAGE
+                                  ? null
+                                  : parsed.inputLanguage))
+                            : parsed.respellLanguage;
+
+                    if (!resolvedRespellTarget) {
+                        enqueueLine(JSON.stringify({ type: "source_undetermined" }));
+                        enqueueLine(STREAM_ERROR_MARKER);
+                        return;
+                    }
+
+                    if (!enqueueLine(JSON.stringify({ type: "respell_start" }))) {
+                        abort();
+                        return;
+                    }
+
+                    respellInputPayload = JSON.stringify({
+                        input_language: parsed.targetLanguage,
+                        target_language: resolvedRespellTarget,
+                        input: stage1.translation,
+                    });
+                }
+
+                const tokenParser = new TokenParser();
+                for await (const delta of streamCloudflareAI({
+                    input: respellInputPayload,
+                    operation: "respell",
+                    signal,
+                })) {
+                    const tokens = tokenParser.consume(delta);
+                    if (tokens.length === 0) {
+                        continue;
+                    }
+
+                    if (!(await ensureQuotaCharged())) {
+                        enqueueLine(STREAM_ERROR_MARKER);
+                        return;
+                    }
+
+                    for (const token of tokens) {
+                        if (!enqueueLine(JSON.stringify(token))) {
+                            abort();
+                            return;
+                        }
+                    }
+                }
+
+                tokenParser.assertComplete();
+                if (!(await ensureQuotaCharged())) {
+                    enqueueLine(STREAM_ERROR_MARKER);
+                    return;
+                }
+
+                enqueueLine(STREAM_END_MARKER);
             } finally {
                 if (keepAlive !== null) {
                     clearInterval(keepAlive);
                 }
             }
         },
-        on_unexpected_error: (controller) => {
-            enqueueLine(controller, encoder, STREAM_ERROR_MARKER);
-        },
     });
 
     return new Response(stream, {
         status: 200,
-        headers: responseHeaders(request),
+        headers: respellResponseHeaders(request),
     });
 }

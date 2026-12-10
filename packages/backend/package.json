@@ -22,12 +22,14 @@
     "lint": "eslint convex scripts"
   },
   "dependencies": {
-    "@better-auth/expo": "~1.7.26",
+    "@better-auth/expo": "~1.7.30",
     "@convex-dev/better-auth": "^0.13.1",
-    "better-auth": "~1.7.26",
-    "convex": "^1.51.0",
-    "zod": "4.6.7",
-    "@convex-dev/resend": "^0.2.10"
+    "@convex-dev/rate-limiter": "^0.4.3",
+    "@convex-dev/resend": "^0.2.10",
+    "@convex-dev/workpool": "^0.5.1",
+    "better-auth": "~1.7.30",
+    "convex": "^1.51.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",

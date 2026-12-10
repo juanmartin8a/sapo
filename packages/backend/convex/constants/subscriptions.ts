@@ -27,9 +27,7 @@ export const SUBSCRIPTION_QUOTA_ERROR_CODES = {
 export const SUBSCRIPTION_REQUIRED_MESSAGE =
     "Online translation and respelling require an active Polyglot subscription.";
 
-export const INPUT_CHARACTERS_QUOTA_UNIT = "input_characters";
 export const PENDING_ACTIVE_SIGNAL_TTL_MS = 5 * 60 * 1000;
-export const SUBSCRIPTION_STATE_RECONCILIATION_LEASE_MS = 90_000;
 export const SUBSCRIPTION_RENEWAL_PROPAGATION_GRACE_MS = 16 * 60 * 1000;
 export const SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS = [
     5_000,
@@ -39,9 +37,14 @@ export const SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS = [
     120_000,
 ] as const;
 
+export const MAX_CONCURRENT_USAGE_REQUESTS = 3;
+export const USAGE_RESERVATION_TTL_MS = 5 * 60 * 1000;
+export const USAGE_RESERVATION_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const FROZEN_QUOTA_PERIOD_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;
+export const WEBHOOK_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+export const USER_DELETION_PREPARING_TTL_MS = 5 * 60 * 1000;
+
 export type SubscriptionPlanKey =
     (typeof SUBSCRIPTION_PLAN_KEYS)[keyof typeof SUBSCRIPTION_PLAN_KEYS];
 export type SubscriptionUsageOperation =
     (typeof SUBSCRIPTION_USAGE_OPERATIONS)[keyof typeof SUBSCRIPTION_USAGE_OPERATIONS];
-
-export const FROZEN_QUOTA_PERIOD_RETENTION_MS = 60 * 24 * 60 * 60 * 1000;

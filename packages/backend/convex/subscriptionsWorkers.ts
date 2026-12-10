@@ -1,80 +1,150 @@
-import { internalAction, internalMutation } from "./_generated/server";
-import * as Workers from "./model/subscriptions/workers";
-import * as WorkerArgs from "./validators/subscriptionsWorkers";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalAction } from "./_generated/server";
+import { revenueCatPool } from "./lib/workpool";
+import { getRevenueCatReconciliationBatchLimit } from "./model/subscriptions/config";
+import {
+    cleanupDeletedUserHandler,
+    prepareUserAccountDeletionHandler,
+    processPendingUserDeletionsHandler,
+    queueDeletedUserDataCleanupHandler,
+} from "./model/subscriptions/deletion";
+import {
+    processWebhookEventHandler,
+    retryActivationHandler,
+    syncUserSubscriptionFromRevenueCat,
+} from "./model/subscriptions/sync";
 
-export const executePendingSubscriptionActivationRetry = internalAction({
-    args: WorkerArgs.executePendingSubscriptionActivationRetryArgs,
-    handler: Workers.executePendingSubscriptionActivationRetry,
+export const syncSubscriptionAction = internalAction({
+    args: {
+        user_id: v.string(),
+        clear_activating: v.optional(v.boolean()),
+    },
+    returns: v.null(),
+    handler: async (ctx, args) => {
+        const result = await syncUserSubscriptionFromRevenueCat(ctx, {
+            user_id: args.user_id,
+            clear_activating: args.clear_activating,
+            wrap_non_retryable: true,
+        });
+        if (result.status === "user_missing") {
+            await ctx.runMutation(internal.subscriptions.deactivateOrphanedSubscription, {
+                user_id: args.user_id,
+            });
+        }
+        return null;
+    },
 });
-export const beginSubscriptionStateReconciliationAndScheduleActivation = internalMutation({
-    args: WorkerArgs.beginSubscriptionStateReconciliationAndScheduleActivationArgs,
-    handler: Workers.beginSubscriptionStateReconciliationAndScheduleActivation,
+
+export const retryActivation = internalAction({
+    args: {
+        user_id: v.string(),
+        attempt: v.number(),
+    },
+    returns: v.null(),
+    handler: retryActivationHandler,
 });
-export const beginSubscriptionStateReconciliationAndScheduleUsageRefresh = internalMutation({
-    args: WorkerArgs.beginSubscriptionStateReconciliationAndScheduleUsageRefreshArgs,
-    handler: Workers.beginSubscriptionStateReconciliationAndScheduleUsageRefresh,
+
+export const processWebhookEvent = internalAction({
+    args: {
+        event_doc_id: v.id("webhook_events"),
+    },
+    returns: v.null(),
+    handler: processWebhookEventHandler,
 });
-export const executeSubscriptionUsageRefresh = internalAction({
-    args: WorkerArgs.executeSubscriptionUsageRefreshArgs,
-    handler: Workers.executeSubscriptionUsageRefresh,
+
+export const onWebhookProcessingComplete = revenueCatPool.defineOnComplete({
+    context: v.object({ event_doc_id: v.id("webhook_events") }),
+    handler: async (ctx, { context, result }) => {
+        if (result.kind === "failed") {
+            await ctx.runMutation(internal.subscriptions.updateWebhookEventStatus, {
+                event_doc_id: context.event_doc_id,
+                status: "dead_letter",
+                last_error: result.error.slice(0, 500),
+            });
+            console.error(
+                JSON.stringify({
+                    event: "revenuecat_webhook_dead_letter",
+                    event_doc_id: context.event_doc_id,
+                    error: result.error,
+                })
+            );
+        }
+    },
 });
-export const tickPendingSubscriptionActivation = internalMutation({
-    args: WorkerArgs.tickPendingSubscriptionActivationArgs,
-    handler: Workers.tickPendingSubscriptionActivation,
+
+export const reconcileExpiredSubscriptions = internalAction({
+    args: {},
+    returns: v.null(),
+    handler: async (ctx) => {
+        const limit = getRevenueCatReconciliationBatchLimit();
+        await ctx.runMutation(internal.subscriptions.claimAndEnqueueExpiredSubscriptions, {
+            limit,
+        });
+        return null;
+    },
 });
-export const expirePendingSubscriptionActivation = internalMutation({
-    args: WorkerArgs.expirePendingSubscriptionActivationArgs,
-    handler: Workers.expirePendingSubscriptionActivation,
-});
+
 export const prepareUserAccountDeletion = internalAction({
-    args: WorkerArgs.prepareUserAccountDeletionArgs,
-    handler: Workers.prepareUserAccountDeletion,
+    args: {
+        user_id: v.string(),
+        attempt_id: v.string(),
+    },
+    returns: v.null(),
+    handler: prepareUserAccountDeletionHandler,
 });
+
 export const queueDeletedUserDataCleanup = internalAction({
-    args: WorkerArgs.queueDeletedUserDataCleanupArgs,
-    handler: Workers.queueDeletedUserDataCleanup,
+    args: {
+        user_id: v.string(),
+    },
+    returns: v.null(),
+    handler: queueDeletedUserDataCleanupHandler,
 });
-export const finalizeDeletedUserData = internalAction({
-    args: WorkerArgs.finalizeDeletedUserDataArgs,
-    handler: Workers.finalizeDeletedUserDataHandler,
+
+export const cleanupDeletedUser = internalAction({
+    args: {
+        user_id: v.string(),
+    },
+    returns: v.null(),
+    handler: cleanupDeletedUserHandler,
 });
-export const processQueuedUserDeletions = internalAction({
-    args: WorkerArgs.processQueuedUserDeletionsArgs,
-    handler: Workers.processQueuedUserDeletions,
+
+export const onUserDeletionComplete = revenueCatPool.defineOnComplete({
+    context: v.object({ user_id: v.string() }),
+    handler: async (ctx, { context, result }) => {
+        if (result.kind === "failed") {
+            await ctx.runMutation(internal.subscriptions.markUserDeletionDeadLetter, {
+                user_id: context.user_id,
+                last_error: result.error,
+            });
+            console.error(
+                JSON.stringify({
+                    event: "user_deletion_dead_letter",
+                    user_id: context.user_id,
+                    error: result.error,
+                })
+            );
+        }
+    },
 });
-export const recoverAuthDeleteDeadLetterUserDeletions = internalAction({
-    args: WorkerArgs.recoverAuthDeleteDeadLetterUserDeletionsArgs,
-    handler: Workers.recoverAuthDeleteDeadLetterUserDeletions,
+
+export const processPendingUserDeletions = internalAction({
+    args: {},
+    returns: v.null(),
+    handler: processPendingUserDeletionsHandler,
 });
-export const recoverCleanupDeadLetterUserDeletions = internalAction({
-    args: WorkerArgs.recoverCleanupDeadLetterUserDeletionsArgs,
-    handler: Workers.recoverCleanupDeadLetterUserDeletions,
-});
-export const checkUserDeletionDeadLetterHealth = internalAction({
-    args: WorkerArgs.checkUserDeletionDeadLetterHealthArgs,
-    handler: Workers.checkUserDeletionDeadLetterHealth,
-});
-export const processRevenueCatWebhookEvent = internalAction({
-    args: WorkerArgs.processRevenueCatWebhookEventArgs,
-    handler: Workers.processRevenueCatWebhookEvent,
-});
-export const retryRevenueCatWebhookEvents = internalAction({
-    args: WorkerArgs.retryRevenueCatWebhookEventsArgs,
-    handler: Workers.retryRevenueCatWebhookEvents,
-});
-export const reconcileExpiredSubscriptionStates = internalAction({
-    args: WorkerArgs.reconcileExpiredSubscriptionStatesArgs,
-    handler: Workers.reconcileExpiredSubscriptionStates,
-});
-export const purgeExpiredRevenueCatEvents = internalAction({
-    args: WorkerArgs.purgeExpiredRevenueCatEventsArgs,
-    handler: Workers.purgeExpiredRevenueCatEvents,
-});
-export const purgeExpiredFrozenQuotaPeriods = internalAction({
-    args: WorkerArgs.purgeExpiredFrozenQuotaPeriodsArgs,
-    handler: Workers.purgeExpiredFrozenQuotaPeriods,
-});
-export const checkRevenueCatPipelineHealth = internalAction({
-    args: WorkerArgs.checkRevenueCatPipelineHealthArgs,
-    handler: Workers.checkRevenueCatPipelineHealth,
+
+export const purgeExpiredSubscriptionData = internalAction({
+    args: {},
+    returns: v.null(),
+    handler: async (ctx) => {
+        for (let pass = 0; pass < 10; pass += 1) {
+            const result = await ctx.runMutation(internal.subscriptions.purgeExpiredDataBatch, {});
+            if (!result.has_more) {
+                break;
+            }
+        }
+        return null;
+    },
 });
