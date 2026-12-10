@@ -1,6 +1,7 @@
 import { internal } from "../../_generated/api";
 import type { ActionCtx } from "../../_generated/server";
 import { POST_OPTIONS_METHODS } from "../../constants/http";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "../../constants/subscriptions";
 import type { AuthenticatedHttpContext } from "../../lib/httpAuth";
 import { rateLimiter } from "../../lib/rateLimiter";
 import { buildCorsResponseHeaders } from "../http/cors";
@@ -82,7 +83,7 @@ export async function handleSubscriptionReconciliation(
         return jsonResponse(
             request,
             409,
-            { error: "user_deletion_in_progress" },
+            { error: SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS },
             getSubscriptionReconciliationResponseHeaders
         );
     }
@@ -165,7 +166,7 @@ export async function handleSubscriptionReconciliation(
             return jsonResponse(
                 request,
                 409,
-                { error: "user_deletion_in_progress" },
+                { error: SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS },
                 getSubscriptionReconciliationResponseHeaders
             );
         }

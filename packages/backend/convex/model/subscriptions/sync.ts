@@ -78,13 +78,21 @@ export async function syncUserSubscriptionFromRevenueCat(
 
     if (
         applied.status === "applied" &&
+        applied.started_activating &&
         !snapshot.has_active_subscription &&
         args.expects_active === true
     ) {
+        const expectedActivatingUntilMs = applied.subscription?.activating_until_ms;
         await revenueCatPool.enqueueAction(
             ctx,
             internal.subscriptionsWorkers.retryActivation,
-            { user_id: args.user_id, attempt: 0 },
+            {
+                user_id: args.user_id,
+                attempt: 0,
+                ...(expectedActivatingUntilMs !== undefined
+                    ? { expected_activating_until_ms: expectedActivatingUntilMs }
+                    : {}),
+            },
             {
                 runAfter: SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS[0],
                 retry: false,
@@ -100,7 +108,7 @@ export async function syncUserSubscriptionFromRevenueCat(
 
 export async function retryActivationHandler(
     ctx: ActionCtx,
-    args: { user_id: string; attempt: number }
+    args: { user_id: string; attempt: number; expected_activating_until_ms?: number }
 ): Promise<null> {
     const existing = await ctx.runQuery(internal.subscriptions.getSubscriptionByUserId, {
         user_id: args.user_id,
@@ -115,9 +123,13 @@ export async function retryActivationHandler(
         return null;
     }
 
+    const expectedActivatingUntilMs =
+        args.expected_activating_until_ms ?? existing.activating_until_ms;
+
     if (existing.activating_until_ms <= nowMs) {
         await ctx.runMutation(internal.subscriptions.clearActivatingState, {
             user_id: args.user_id,
+            expected_activating_until_ms: expectedActivatingUntilMs,
         });
         return null;
     }
@@ -140,6 +152,7 @@ export async function retryActivationHandler(
         if (error instanceof RevenueCatApiError && !error.retryable) {
             await ctx.runMutation(internal.subscriptions.clearActivatingState, {
                 user_id: args.user_id,
+                expected_activating_until_ms: expectedActivatingUntilMs,
             });
             return null;
         }
@@ -151,7 +164,11 @@ export async function retryActivationHandler(
         await revenueCatPool.enqueueAction(
             ctx,
             internal.subscriptionsWorkers.retryActivation,
-            { user_id: args.user_id, attempt: nextAttempt },
+            {
+                user_id: args.user_id,
+                attempt: nextAttempt,
+                expected_activating_until_ms: expectedActivatingUntilMs,
+            },
             {
                 runAfter: SUBSCRIPTION_ACTIVATION_RETRY_DELAYS_MS[nextAttempt],
                 retry: false,
@@ -160,6 +177,7 @@ export async function retryActivationHandler(
     } else {
         await ctx.runMutation(internal.subscriptions.clearActivatingState, {
             user_id: args.user_id,
+            expected_activating_until_ms: expectedActivatingUntilMs,
         });
     }
 
@@ -245,9 +263,10 @@ export async function reconcileSubscriptionForUsage(
 
     if (subscription && hasActivePolyglotAccess(subscription, nowMs)) {
         if (nowMs - subscription.last_synced_at_ms >= freshnessWindowMs) {
-            await revenueCatPool
-                .enqueueAction(ctx, internal.subscriptionsWorkers.syncSubscriptionAction, {
+            await ctx
+                .runMutation(internal.subscriptions.claimAndEnqueueSwrSubscriptionSync, {
                     user_id: userId,
+                    freshness_window_ms: freshnessWindowMs,
                 })
                 .catch((error) => {
                     console.warn("Failed to enqueue background SWR subscription sync:", error);

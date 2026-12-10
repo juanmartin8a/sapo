@@ -34,7 +34,7 @@ export function getAllowedCorsOrigin(request: Request): string | null {
 
     const requestOrigin = normalizeOrigin(rawRequestOrigin);
     if (parseConfiguredOrigins(process.env.CLIENT_ORIGIN).includes(requestOrigin)) {
-        return rawRequestOrigin;
+        return requestOrigin;
     }
 
     if (EXTENSION_ORIGIN_PATTERN.test(requestOrigin)) {
@@ -46,7 +46,7 @@ export function getAllowedCorsOrigin(request: Request): string | null {
             isAiRoute &&
             parseConfiguredOrigins(process.env.SAPO_EXTENSION_ORIGINS).includes(requestOrigin)
         ) {
-            return rawRequestOrigin;
+            return requestOrigin;
         }
     }
 

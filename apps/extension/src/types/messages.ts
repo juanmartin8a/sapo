@@ -53,7 +53,7 @@ export interface Account {
 export type AccountAccess =
     | { status: "signed-out"; account: null }
     | { status: "unavailable"; account: Account | null }
-    | { status: "free" | "activating"; account: Account }
+    | { status: "inactive" | "activating"; account: Account }
     | { status: "active"; account: Account; expiresAtMs: number };
 
 export type BrowserModelState =

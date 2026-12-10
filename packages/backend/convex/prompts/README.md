@@ -9,7 +9,7 @@ Set these in the Convex dashboard for each deployment (development and productio
 | Variable | Value |
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID containing the gateway and Workers AI access. |
-| `CLOUDFLARE_AI_GATEWAY_ID` | Gateway ID/slug, not its complete URL. Required for respelling. |
+| `CLOUDFLARE_AI_GATEWAY_ID` | Gateway ID/slug, not its complete URL. Required for respelling and combined translate-then-respell. |
 | `CLOUDFLARE_API_TOKEN` | Secret account-scoped token with **AI Gateway Run**, **Workers AI Read**, and **Workers AI Edit** permissions. |
 
 Create a gateway and enable Authenticated Gateway. To use GPT without an OpenAI key in Convex, load Cloudflare Unified Billing credits and confirm the gateway can run `gpt-6-luna`. Alternatively, store an OpenAI key with access to that model as the default OpenAI BYOK credential in the gateway. GPT still runs on OpenAI infrastructure through Cloudflare; Gemma runs on Workers AI. Translation uses direct Workers AI billing/access, separately from the gateway's Unified Billing balance.

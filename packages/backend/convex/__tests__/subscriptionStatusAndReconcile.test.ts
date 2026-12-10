@@ -161,6 +161,7 @@ describe("subscriptions/status & reconciliationHttp", () => {
                 }
                 return {
                     status: "applied",
+                    started_activating: false,
                     subscription: {
                         user_id: "user_1",
                         plan_key: null,

@@ -28,7 +28,7 @@ const SidebarFooter = () => {
         ? SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT
         : isSubscriptionActivating
             ? 'Activating...'
-            : 'Free';
+            : 'No active subscription';
     const emailInitial = email?.[0]?.toUpperCase() ?? '?';
 
     const skeletonOpacity = useSkeletonPulse(shouldShowAuthSkeleton || isSubscriptionPending);
@@ -59,6 +59,7 @@ const SidebarFooter = () => {
                         </Text>
                         <Text
                             style={[styles.planText, styles.planLine, styles.skeletonText, styles.subscriptionSkeleton]}
+                            numberOfLines={1}
                         >
                             {subscriptionLabel}
                         </Text>
@@ -87,13 +88,16 @@ const SidebarFooter = () => {
                                         styles.subscriptionSkeleton,
                                         { opacity: skeletonOpacity },
                                     ]}
+                                    numberOfLines={1}
                                     accessibilityElementsHidden
                                     importantForAccessibility="no-hide-descendants"
                                 >
                                     {subscriptionLabel}
                                 </Animated.Text>
                             ) : (
-                                <Text style={[styles.planText, styles.planLine]}>{subscriptionLabel}</Text>
+                                <Text style={[styles.planText, styles.planLine]} numberOfLines={1}>
+                                    {subscriptionLabel}
+                                </Text>
                             )}
                         </View>
                     </TouchableOpacity>

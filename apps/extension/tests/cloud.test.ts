@@ -20,10 +20,11 @@ const auth = { token, userId };
 
 let accountMode:
     | "active"
-    | "free"
+    | "inactive"
     | "expired"
     | "activating"
     | "signed-out"
+    | "null-plan"
     | "error"
     | "session-error"
     | "switched" = "active";
@@ -93,6 +94,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
             assert.equal(parsed.path, "subscription:getCurrentSubscriptionStatus");
             assert.deepEqual(parsed.args, [{ expected_user_id: userId }]);
             if (accountMode === "error") return new Response(null, { status: 503 });
+            if (accountMode === "null-plan")
+                return Response.json({ status: "success", value: null });
             return Response.json({
                 status: "success",
                 value: {
@@ -270,10 +273,11 @@ test("only confirmed, unexpired Polyglot access grants Online authorization", as
     assert.equal(planRequests, previousRequests + 1);
 
     for (const [mode, expected] of [
-        ["expired", "free"],
-        ["free", "free"],
+        ["expired", "inactive"],
+        ["inactive", "inactive"],
         ["activating", "activating"],
         ["signed-out", "signed-out"],
+        ["null-plan", "signed-out"],
     ] as const) {
         accountMode = mode;
         const result = await checkAccountAccess(true);
@@ -281,7 +285,7 @@ test("only confirmed, unexpired Polyglot access grants Online authorization", as
         assert.equal(result.auth, undefined);
         assert.equal(requiresLocal(), true);
     }
-    assert.equal(planRequests, previousRequests + 4);
+    assert.equal(planRequests, previousRequests + 5);
 });
 
 test("an unexpired JWT is reused across plan TTL expiry while still verifying session and plan", async () => {
@@ -338,7 +342,7 @@ test("an old access decision expires and a renewed plan is checked before routin
     let now = Date.now();
     Date.now = () => now;
     try {
-        accountMode = "free";
+        accountMode = "inactive";
         await checkAccountAccess(true);
         assert.equal(requiresLocal(), true);
         now += 5 * 60_000 + 1;
@@ -364,12 +368,12 @@ test("an Online subscription denial invalidates a cached active plan", async () 
     accountMode = "active";
     await checkAccountAccess(true);
     const before = planRequests;
-    accountMode = "free";
+    accountMode = "inactive";
     await assert.rejects(
         transformOnline({ ...request, input: "revoked" }, new AbortController(), auth),
         /require an active Polyglot subscription/,
     );
-    assert.equal((await checkAccountAccess()).access.status, "free");
+    assert.equal((await checkAccountAccess()).access.status, "inactive");
     assert.equal(requiresLocal(), true);
     assert.equal(planRequests, before + 1);
 });

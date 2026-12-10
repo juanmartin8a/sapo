@@ -1,6 +1,14 @@
 import { Link } from "@tanstack/solid-router";
+import { onSettled } from "solid-js";
+import { deleteAccountPath } from "@/lib/translator-paths";
 import PageHeading from "./PageHeading";
 export default function DeleteAccountPage() {
+    onSettled(() => {
+        const token = new URLSearchParams(window.location.search).get("token");
+        if (token) {
+            window.location.replace(`${deleteAccountPath("")}/?token=${encodeURIComponent(token)}`);
+        }
+    });
     return (
         <div class="delete-account-page">
             <section aria-label="Account deletion">

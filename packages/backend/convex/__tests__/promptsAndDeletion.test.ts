@@ -147,6 +147,7 @@ describe("subscriptions/deletion & activation retries", () => {
             expect(enqueueActionSpy.mock.calls[0]?.[2]).toEqual({
                 user_id: "user_1",
                 attempt: 1,
+                expected_activating_until_ms: now + 120_000,
             });
             expect(enqueueActionSpy.mock.calls[0]?.[3]).toMatchObject({ retry: false });
         } finally {

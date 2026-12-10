@@ -278,7 +278,13 @@ export async function deleteRevenueCatCustomer(appUserId: string): Promise<void>
     const apiKey = requireRevenueCatEnv("REVENUECAT_CI_CUSTOMERS_RW_API_KEY");
     const path = `/v2/projects/${encodeURIComponent(projectId)}/customers/${encodeURIComponent(appUserId)}`;
 
-    await revenueCatFetchJson(path, apiKey, "DELETE");
+    const { status, body } = await revenueCatFetchJson(path, apiKey, "DELETE");
+    if (status === 404 && !isResourceMissing404Body(body)) {
+        throw new RevenueCatApiError("Unexpected RevenueCat 404 during customer deletion", {
+            status: 404,
+            retryable: false,
+        });
+    }
 }
 
 export function buildQuotaPeriodKey(args: {

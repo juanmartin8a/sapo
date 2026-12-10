@@ -173,6 +173,10 @@ function getStreamErrorMessageFromCode(
         return "Quota limit reached.";
     }
 
+    if (errorCode === "service_unavailable" || status === 503) {
+        return "Please try again in a moment.";
+    }
+
     return "An error occurred";
 }
 

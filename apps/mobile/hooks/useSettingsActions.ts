@@ -20,6 +20,7 @@ import {
     triggerWarningHaptic,
 } from "@/lib/haptics";
 import {
+    getRevenueCatSubscriptionFingerprint,
     hasActiveRevenueCatSubscription,
     hasRevenueCatConfig,
     isReceiptAlreadyInUseRevenueCatError,
@@ -142,9 +143,16 @@ export default function useSettingsActions() {
             let reconciliationError: unknown = null;
 
             try {
+                const storeState = useSubscriptionStatusStore.getState();
+                const shouldForceRefresh =
+                    !hasActiveClientSubscription &&
+                    storeState.userId === userId &&
+                    storeState.hasActiveSubscription === true;
                 const reconciliationResult = await reconcileObservedSubscriptionState({
                     userId,
                     observedActive: hasActiveClientSubscription,
+                    refresh: shouldForceRefresh,
+                    observationKey: getRevenueCatSubscriptionFingerprint(customerInfo),
                 });
                 if (!isCurrentRestore()) return;
 

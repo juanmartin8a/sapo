@@ -1792,6 +1792,8 @@
     .translator .site-header,
     .translator .site-footer {
         padding-inline: 24px;
+    }
+    .translator .site-footer {
         padding-bottom: max(24px, env(safe-area-inset-bottom));
     }
 }

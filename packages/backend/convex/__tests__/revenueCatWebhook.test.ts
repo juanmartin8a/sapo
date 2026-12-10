@@ -48,6 +48,10 @@ describe("subscriptions/revenueCatWebhook", () => {
         expect(await verifyRevenueCatHmacSignature(validSig, body, "hmac_secret", nowSec)).toBe(
             true
         );
+        const rotatedSig = `${validSig},v1=${"0".repeat(64)}`;
+        expect(await verifyRevenueCatHmacSignature(rotatedSig, body, "hmac_secret", nowSec)).toBe(
+            true
+        );
         expect(
             await verifyRevenueCatHmacSignature(validSig, `${body} `, "hmac_secret", nowSec)
         ).toBe(false);

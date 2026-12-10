@@ -19,18 +19,22 @@ export function getEmailTestMode(): boolean {
     throw new Error(`Invalid EMAIL_TEST_MODE: expected "true" or "false", received "${rawValue}"`);
 }
 
-function getResendClient(): Resend {
+function getResendClient(webhookSecret?: string): Resend {
+    const apiKey = parseString(process.env.RESEND_API_KEY);
     return new Resend(components.resend, {
+        ...(apiKey ? { apiKey } : {}),
+        ...(webhookSecret ? { webhookSecret } : {}),
         testMode: getEmailTestMode(),
     });
 }
 
 export async function handleResendWebhook(ctx: ActionCtx, request: Request): Promise<Response> {
-    if (!parseString(process.env.RESEND_WEBHOOK_SECRET)) {
+    const webhookSecret = parseString(process.env.RESEND_WEBHOOK_SECRET);
+    if (!webhookSecret) {
         throw new Error("Missing RESEND_WEBHOOK_SECRET environment variable");
     }
 
-    const client = getResendClient();
+    const client = getResendClient(webhookSecret);
     const bodyResult = await readBoundedRequestText(request, MAX_RESEND_WEBHOOK_BYTES);
     if (!bodyResult.ok) {
         return new Response(
