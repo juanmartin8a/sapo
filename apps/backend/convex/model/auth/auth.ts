@@ -28,6 +28,9 @@ const DEFAULT_CLIENT_ORIGIN = "https://sapo.surf";
 const DEFAULT_DELETE_ACCOUNT_CALLBACK_URL = "https://sapo.surf/delete-account";
 const SIGN_IN_PROVIDER_IDS = ["google", "apple"] as const;
 const APPLE_EXCHANGE_CACHE_TTL_MS = 60_000;
+const AUTH_CLEANUP_BATCH_SIZE = 100;
+const AUTH_CLEANUP_MAX_BATCHES_PER_TABLE = 10;
+const AUTH_RATE_LIMIT_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 type NativeAppleAuthRequest = {
     authorizationCode: string;
@@ -150,6 +153,55 @@ export async function provisionDemoUser(ctx: ActionCtx) {
     );
 
     return { userId: user.id };
+}
+
+async function deleteExpiredAuthTableRows(
+    ctx: ActionCtx,
+    input:
+        | {
+              model: "session" | "verification";
+              where: { field: "expiresAt"; operator: "lt"; value: number }[];
+          }
+        | {
+              model: "rateLimit";
+              where: { field: "lastRequest"; operator: "lt"; value: number }[];
+          }
+): Promise<boolean> {
+    for (let batch = 0; batch < AUTH_CLEANUP_MAX_BATCHES_PER_TABLE; batch += 1) {
+        const result = await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+            input,
+            paginationOpts: { cursor: null, numItems: AUTH_CLEANUP_BATCH_SIZE },
+        });
+        if (result.isDone || result.count === 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+export async function cleanupExpiredAuthData(ctx: ActionCtx): Promise<null> {
+    const nowMs = Date.now();
+    const hasMoreSessions = await deleteExpiredAuthTableRows(ctx, {
+        model: "session",
+        where: [{ field: "expiresAt", operator: "lt", value: nowMs }],
+    });
+    const hasMoreVerifications = await deleteExpiredAuthTableRows(ctx, {
+        model: "verification",
+        where: [{ field: "expiresAt", operator: "lt", value: nowMs }],
+    });
+    const hasMoreRateLimits = await deleteExpiredAuthTableRows(ctx, {
+        model: "rateLimit",
+        where: [
+            { field: "lastRequest", operator: "lt", value: nowMs - AUTH_RATE_LIMIT_RETENTION_MS },
+        ],
+    });
+
+    if (hasMoreSessions || hasMoreVerifications || hasMoreRateLimits) {
+        await ctx.scheduler.runAfter(1_000, internal.auth.cleanupExpiredAuthData, {});
+    }
+
+    return null;
 }
 
 function getClientOrigins(): string[] {
@@ -315,7 +367,7 @@ async function revokeAppleAccountTokens(ctx: ActionCtx, userId: string): Promise
     }
 
     const webClientId = getAppleWebClientId();
-    const nativeClientId = getAppleNativeClientId();
+    const nativeClientId = parseString(process.env.APPLE_APP_BUNDLE_IDENTIFIER);
     const tokensToRevoke: {
         token: string;
         tokenTypeHint: "access_token" | "refresh_token";
@@ -341,7 +393,7 @@ async function revokeAppleAccountTokens(ctx: ActionCtx, userId: string): Promise
 
         const claims = decodeJwtClaims(idToken);
         const clientId =
-            claims.aud === nativeClientId
+            nativeClientId && claims.aud === nativeClientId
                 ? nativeClientId
                 : claims.aud === webClientId
                   ? webClientId
@@ -394,7 +446,9 @@ async function prepareAuthenticatedUserDeletion(
                 user_id: userId,
                 attempt_id: attemptId,
             })
-            .catch(() => null);
+            .catch((abortError) => {
+                console.error("Failed to abort preparing user deletion:", abortError);
+            });
         throw error;
     }
 }

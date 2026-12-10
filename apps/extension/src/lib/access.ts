@@ -8,7 +8,10 @@ import type { Account, AccountAccess } from "@/types/messages";
 export type OnlineAuth = { token: string; userId: string };
 type TransformRoute = { provider: "online"; auth: OnlineAuth } | { provider: "local" };
 type AccountCheck = { access: AccountAccess; auth?: OnlineAuth };
-type Plan = { status: "free" | "activating" } | { status: "active"; expiresAtMs: number };
+type Plan =
+    | { status: "signed-out" }
+    | { status: "inactive" | "activating" }
+    | { status: "active"; expiresAtMs: number };
 
 let cachedToken: { value: string; userId: string; expiresAtMs: number } | undefined;
 let cachedPlan: { userId: string; expiresAtMs: number; validUntil: number } | undefined;
@@ -82,15 +85,16 @@ async function verifiedPlan(auth: OnlineAuth, signal: AbortSignal): Promise<Plan
     const plan = await client.query(api.subscription.getCurrentSubscriptionStatus, {
         expected_user_id: auth.userId,
     });
-    if (plan?.user_id !== auth.userId || typeof plan.has_active_subscription !== "boolean")
+    if (plan === null) return { status: "signed-out" };
+    if (plan.user_id !== auth.userId || typeof plan.has_active_subscription !== "boolean")
         throw new Error("Couldn’t verify Polyglot access.");
     if (!plan.has_active_subscription)
-        return { status: plan.status === "activating" ? "activating" : "free" };
+        return { status: plan.status === "activating" ? "activating" : "inactive" };
 
     const expiresAtMs = plan.access_expires_at_ms;
     if (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs))
         throw new Error("Missing Polyglot expiration.");
-    return expiresAtMs > Date.now() ? { status: "active", expiresAtMs } : { status: "free" };
+    return expiresAtMs > Date.now() ? { status: "active", expiresAtMs } : { status: "inactive" };
 }
 
 async function check(refreshPlan: boolean, refreshToken: boolean): Promise<AccountCheck> {
@@ -117,6 +121,11 @@ async function check(refreshPlan: boolean, refreshToken: boolean): Promise<Accou
             };
         }
         const plan = await verifiedPlan(auth, signal);
+        if (plan.status === "signed-out") {
+            cachedPlan = undefined;
+            cachedToken = undefined;
+            return { access: { status: "signed-out", account: null } };
+        }
         if (plan.status !== "active") {
             cachedPlan = undefined;
             return { access: { ...plan, account } };
@@ -147,7 +156,7 @@ export function checkAccountAccess(refreshPlan = false): Promise<AccountCheck> {
             localOnlyUntil =
                 status === "activating"
                     ? Date.now() + ACTIVATION_RECHECK_MS
-                    : status === "signed-out" || status === "free"
+                    : status === "signed-out" || status === "inactive"
                       ? Date.now() + 5 * 60_000
                       : 0;
             // A suspended service worker can remember Local without caching Online authorization.

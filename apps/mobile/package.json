@@ -15,8 +15,8 @@
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
-      "^@sapo/backend/api$": "<rootDir>/../../packages/backend/convex/_generated/api.js",
-      "^@sapo/backend/constants/(.*)$": "<rootDir>/../../packages/backend/convex/constants/$1",
+      "^@sapo/backend/api$": "<rootDir>/../backend/convex/_generated/api.js",
+      "^@sapo/backend/constants/(.*)$": "<rootDir>/../backend/convex/constants/$1",
       "^@sapo/client-core/(.*)$": "<rootDir>/../../packages/client-core/src/$1"
     },
     "transformIgnorePatterns": [

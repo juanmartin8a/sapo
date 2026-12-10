@@ -23,8 +23,10 @@ import {
 import { rateLimiter } from "./lib/rateLimiter";
 import { revenueCatPool } from "./lib/workpool";
 import { buildQuotaPeriodKey, hasActivePolyglotAccess } from "./model/subscriptions/revenueCatApi";
+import { formatErrorMessage } from "./model/valueParsing";
 
 const EXPIRATION_CLAIM_BACKOFF_MS = 30 * 60 * 1000;
+const SWR_SYNC_CLAIM_COOLDOWN_MS = 5 * 60 * 1000;
 
 const planKeyValidator = v.literal(SUBSCRIPTION_PLAN_KEYS.POLYGLOT);
 const environmentValidator = v.union(v.literal("PRODUCTION"), v.literal("SANDBOX"));
@@ -158,6 +160,7 @@ export const applySubscriptionSnapshot = internalMutation({
             v.literal("stale"),
             v.literal("deletion_in_progress")
         ),
+        started_activating: v.boolean(),
         subscription: v.union(v.null(), subscriptionSummaryValidator),
     }),
     handler: async (ctx, args) => {
@@ -174,7 +177,11 @@ export const applySubscriptionSnapshot = internalMutation({
                 deletion.status === "preparing" &&
                 (deletion.preparing_expires_at_ms ?? 0) <= nowMs;
             if (!isPreparingAllowed && !isExpiredPreparing) {
-                return { status: "deletion_in_progress" as const, subscription: null };
+                return {
+                    status: "deletion_in_progress" as const,
+                    started_activating: false,
+                    subscription: null,
+                };
             }
         }
 
@@ -186,6 +193,7 @@ export const applySubscriptionSnapshot = internalMutation({
         if (existing && args.synced_at_ms < existing.last_synced_at_ms) {
             return {
                 status: "stale" as const,
+                started_activating: false,
                 subscription: toSubscriptionSummary(existing),
             };
         }
@@ -218,6 +226,7 @@ export const applySubscriptionSnapshot = internalMutation({
             }
 
             // Ensure or reclaim quota period by period_key (anti-abuse preservation).
+            const effectivePeriodEndAtMs = Math.max(snap.period_end_at_ms, snap.access_expires_at_ms);
             const periodKey = buildQuotaPeriodKey({
                 environment: snap.environment,
                 store: snap.store,
@@ -232,7 +241,10 @@ export const applySubscriptionSnapshot = internalMutation({
             if (existingPeriod) {
                 await ctx.db.patch("quota_periods", existingPeriod._id, {
                     user_id: args.user_id,
-                    period_end_at_ms: Math.max(existingPeriod.period_end_at_ms, snap.period_end_at_ms),
+                    period_end_at_ms: Math.max(
+                        existingPeriod.period_end_at_ms,
+                        effectivePeriodEndAtMs
+                    ),
                     frozen_at_ms: undefined,
                     updated_at_ms: nowMs,
                 });
@@ -240,7 +252,7 @@ export const applySubscriptionSnapshot = internalMutation({
                 await ctx.db.insert("quota_periods", {
                     period_key: periodKey,
                     user_id: args.user_id,
-                    period_end_at_ms: snap.period_end_at_ms,
+                    period_end_at_ms: effectivePeriodEndAtMs,
                     translate_used_chars: 0,
                     respell_used_chars: 0,
                     updated_at_ms: nowMs,
@@ -249,6 +261,7 @@ export const applySubscriptionSnapshot = internalMutation({
 
             return {
                 status: "applied" as const,
+                started_activating: false,
                 subscription: toSubscriptionSummary(nextDoc),
             };
         }
@@ -260,7 +273,7 @@ export const applySubscriptionSnapshot = internalMutation({
                 : undefined;
 
         const nextActivatingUntilMs = args.set_activating_if_inactive
-            ? Math.max(existingActivating ?? 0, nowMs + PENDING_ACTIVE_SIGNAL_TTL_MS)
+            ? (existingActivating ?? nowMs + PENDING_ACTIVE_SIGNAL_TTL_MS)
             : args.clear_activating
               ? undefined
               : existingActivating;
@@ -285,15 +298,21 @@ export const applySubscriptionSnapshot = internalMutation({
 
         return {
             status: "applied" as const,
+            started_activating:
+                nextActivatingUntilMs !== undefined && existingActivating === undefined,
             subscription: toSubscriptionSummary(nextInactiveDoc),
         };
     },
 });
 
 export const clearActivatingState = internalMutation({
-    args: { user_id: v.string() },
+    args: {
+        user_id: v.string(),
+        expected_activating_until_ms: v.optional(v.number()),
+    },
     returns: v.null(),
     handler: async (ctx, args) => {
+        const nowMs = Date.now();
         const existing = await ctx.db
             .query("subscriptions")
             .withIndex("by_user_id", (q) => q.eq("user_id", args.user_id))
@@ -303,11 +322,62 @@ export const clearActivatingState = internalMutation({
             return null;
         }
 
+        if (
+            args.expected_activating_until_ms !== undefined &&
+            existing.activating_until_ms > nowMs &&
+            existing.activating_until_ms > args.expected_activating_until_ms
+        ) {
+            return null;
+        }
+
         await ctx.db.patch("subscriptions", existing._id, {
             activating_until_ms: undefined,
-            updated_at_ms: Date.now(),
+            updated_at_ms: nowMs,
         });
         return null;
+    },
+});
+
+export const claimAndEnqueueSwrSubscriptionSync = internalMutation({
+    args: {
+        user_id: v.string(),
+        freshness_window_ms: v.number(),
+    },
+    returns: v.boolean(),
+    handler: async (ctx, args) => {
+        const nowMs = Date.now();
+        const existing = await ctx.db
+            .query("subscriptions")
+            .withIndex("by_user_id", (q) => q.eq("user_id", args.user_id))
+            .first();
+
+        if (
+            !existing ||
+            !existing.has_active_subscription ||
+            nowMs - existing.last_synced_at_ms < args.freshness_window_ms
+        ) {
+            return false;
+        }
+
+        if (
+            typeof existing.swr_sync_claimed_until_ms === "number" &&
+            existing.swr_sync_claimed_until_ms > nowMs
+        ) {
+            return false;
+        }
+
+        await ctx.db.patch("subscriptions", existing._id, {
+            swr_sync_claimed_until_ms: nowMs + SWR_SYNC_CLAIM_COOLDOWN_MS,
+            updated_at_ms: nowMs,
+        });
+
+        await revenueCatPool.enqueueAction(
+            ctx,
+            internal.subscriptionsWorkers.syncSubscriptionAction,
+            { user_id: args.user_id }
+        );
+
+        return true;
     },
 });
 
@@ -960,37 +1030,59 @@ export const deleteUserSubscriptionDataBatch = internalMutation({
 
         // 2. Prune/delete webhook_events matching BOTH user_id and revenuecat_app_user_id
         const idsToRemove = new Set([args.user_id, args.revenuecat_app_user_id]);
-        const affectedEventIds = new Set<Id<"webhook_events">>();
+        const userLinksByEvent = new Map<Id<"webhook_events">, Id<"webhook_event_users">[]>();
         for (const lookupId of idsToRemove) {
             const links = await ctx.db
                 .query("webhook_event_users")
                 .withIndex("by_user_id", (q) => q.eq("user_id", lookupId))
                 .take(BATCH_SIZE);
             for (const link of links) {
-                affectedEventIds.add(link.event_doc_id);
-                await ctx.db.delete("webhook_event_users", link._id);
+                const existingLinks = userLinksByEvent.get(link.event_doc_id);
+                if (existingLinks) {
+                    existingLinks.push(link._id);
+                } else {
+                    userLinksByEvent.set(link.event_doc_id, [link._id]);
+                }
             }
             if (links.length === BATCH_SIZE) {
                 hasMore = true;
             }
         }
 
-        for (const eventDocId of affectedEventIds) {
+        for (const [eventDocId, userLinkIds] of userLinksByEvent) {
             const eventDoc = await ctx.db.get("webhook_events", eventDocId);
             if (!eventDoc) {
+                for (const linkId of userLinkIds) {
+                    await ctx.db.delete("webhook_event_users", linkId);
+                }
                 continue;
             }
+
             const remainingTargets = eventDoc.target_user_ids.filter((id) => !idsToRemove.has(id));
             if (remainingTargets.length === 0) {
-                const leftoverLinks = await ctx.db
+                const allLinks = await ctx.db
                     .query("webhook_event_users")
                     .withIndex("by_event_doc_id", (q) => q.eq("event_doc_id", eventDocId))
-                    .take(50);
-                for (const link of leftoverLinks) {
-                    await ctx.db.delete("webhook_event_users", link._id);
+                    .take(BATCH_SIZE);
+                if (allLinks.length === BATCH_SIZE) {
+                    // Retain one user link as a pointer so the next batch rediscovers this event.
+                    const keepLinkId = userLinkIds[0];
+                    for (const link of allLinks) {
+                        if (link._id !== keepLinkId) {
+                            await ctx.db.delete("webhook_event_users", link._id);
+                        }
+                    }
+                    hasMore = true;
+                } else {
+                    for (const link of allLinks) {
+                        await ctx.db.delete("webhook_event_users", link._id);
+                    }
+                    await ctx.db.delete("webhook_events", eventDocId);
                 }
-                await ctx.db.delete("webhook_events", eventDocId);
             } else {
+                for (const linkId of userLinkIds) {
+                    await ctx.db.delete("webhook_event_users", linkId);
+                }
                 const remainingProcessed = eventDoc.processed_user_ids.filter(
                     (id) => !idsToRemove.has(id)
                 );
@@ -1056,23 +1148,27 @@ export const completeUserDeletion = internalMutation({
 export const markUserDeletionDeadLetter = internalMutation({
     args: {
         user_id: v.string(),
+        work_id: v.optional(v.string()),
         last_error: v.string(),
     },
-    returns: v.null(),
+    returns: v.boolean(),
     handler: async (ctx, args) => {
         const doc = await ctx.db
             .query("user_deletions")
             .withIndex("by_user_id", (q) => q.eq("user_id", args.user_id))
             .first();
         if (!doc) {
-            return null;
+            return false;
+        }
+        if (args.work_id !== undefined && doc.cleanup_work_id !== args.work_id) {
+            return false;
         }
         await ctx.db.patch("user_deletions", doc._id, {
             status: "dead_letter",
-            last_error: args.last_error.slice(0, 500),
+            last_error: formatErrorMessage(args.last_error),
             updated_at_ms: Date.now(),
         });
-        return null;
+        return true;
     },
 });
 
@@ -1081,7 +1177,10 @@ export const purgeExpiredDataBatch = internalMutation({
     returns: v.object({ has_more: v.boolean() }),
     handler: async (ctx) => {
         const nowMs = Date.now();
-        const BATCH_SIZE = 200;
+        const RESERVATION_BATCH_SIZE = 150;
+        const QUOTA_PERIOD_BATCH_SIZE = 100;
+        const WEBHOOK_EVENT_BATCH_SIZE = 25;
+        const WEBHOOK_LINK_BATCH_SIZE = 50;
         let hasMore = false;
 
         // 1. Usage reservations older than 24 hours
@@ -1090,11 +1189,11 @@ export const purgeExpiredDataBatch = internalMutation({
             .withIndex("by_created_at_ms", (q) =>
                 q.lte("created_at_ms", nowMs - USAGE_RESERVATION_RETENTION_MS)
             )
-            .take(BATCH_SIZE);
+            .take(RESERVATION_BATCH_SIZE);
         for (const row of expiredReservations) {
             await ctx.db.delete("usage_reservations", row._id);
         }
-        if (expiredReservations.length === BATCH_SIZE) {
+        if (expiredReservations.length === RESERVATION_BATCH_SIZE) {
             hasMore = true;
         }
 
@@ -1104,11 +1203,11 @@ export const purgeExpiredDataBatch = internalMutation({
             .withIndex("by_period_end_at_ms", (q) =>
                 q.lte("period_end_at_ms", nowMs - FROZEN_QUOTA_PERIOD_RETENTION_MS)
             )
-            .take(BATCH_SIZE);
+            .take(QUOTA_PERIOD_BATCH_SIZE);
         for (const row of expiredQuotaPeriods) {
             await ctx.db.delete("quota_periods", row._id);
         }
-        if (expiredQuotaPeriods.length === BATCH_SIZE) {
+        if (expiredQuotaPeriods.length === QUOTA_PERIOD_BATCH_SIZE) {
             hasMore = true;
         }
 
@@ -1120,18 +1219,22 @@ export const purgeExpiredDataBatch = internalMutation({
                 .withIndex("by_status_and_updated_at_ms", (q) =>
                     q.eq("status", status).lte("updated_at_ms", webhookCutoffMs)
                 )
-                .take(100);
+                .take(WEBHOOK_EVENT_BATCH_SIZE);
             for (const eventDoc of events) {
                 const links = await ctx.db
                     .query("webhook_event_users")
                     .withIndex("by_event_doc_id", (q) => q.eq("event_doc_id", eventDoc._id))
-                    .take(50);
+                    .take(WEBHOOK_LINK_BATCH_SIZE);
                 for (const link of links) {
                     await ctx.db.delete("webhook_event_users", link._id);
                 }
-                await ctx.db.delete("webhook_events", eventDoc._id);
+                if (links.length === WEBHOOK_LINK_BATCH_SIZE) {
+                    hasMore = true;
+                } else {
+                    await ctx.db.delete("webhook_events", eventDoc._id);
+                }
             }
-            if (events.length === 100) {
+            if (events.length === WEBHOOK_EVENT_BATCH_SIZE) {
                 hasMore = true;
             }
         }

@@ -14,6 +14,7 @@ import {
     retryActivationHandler,
     syncUserSubscriptionFromRevenueCat,
 } from "./model/subscriptions/sync";
+import { formatErrorMessage } from "./model/valueParsing";
 
 export const syncSubscriptionAction = internalAction({
     args: {
@@ -40,6 +41,7 @@ export const retryActivation = internalAction({
     args: {
         user_id: v.string(),
         attempt: v.number(),
+        expected_activating_until_ms: v.optional(v.number()),
     },
     returns: v.null(),
     handler: retryActivationHandler,
@@ -55,18 +57,23 @@ export const processWebhookEvent = internalAction({
 
 export const onWebhookProcessingComplete = revenueCatPool.defineOnComplete({
     context: v.object({ event_doc_id: v.id("webhook_events") }),
+    returnValue: v.null(),
     handler: async (ctx, { context, result }) => {
-        if (result.kind === "failed") {
+        if (result.kind === "failed" || result.kind === "canceled") {
+            const errorMessage =
+                result.kind === "failed"
+                    ? formatErrorMessage(result.error)
+                    : "Webhook processing canceled";
             await ctx.runMutation(internal.subscriptions.updateWebhookEventStatus, {
                 event_doc_id: context.event_doc_id,
                 status: "dead_letter",
-                last_error: result.error.slice(0, 500),
+                last_error: errorMessage,
             });
             console.error(
                 JSON.stringify({
                     event: "revenuecat_webhook_dead_letter",
                     event_doc_id: context.event_doc_id,
-                    error: result.error,
+                    error: errorMessage,
                 })
             );
         }
@@ -112,19 +119,27 @@ export const cleanupDeletedUser = internalAction({
 
 export const onUserDeletionComplete = revenueCatPool.defineOnComplete({
     context: v.object({ user_id: v.string() }),
-    handler: async (ctx, { context, result }) => {
+    returnValue: v.null(),
+    handler: async (ctx, { workId, context, result }) => {
         if (result.kind === "failed") {
-            await ctx.runMutation(internal.subscriptions.markUserDeletionDeadLetter, {
-                user_id: context.user_id,
-                last_error: result.error,
-            });
-            console.error(
-                JSON.stringify({
-                    event: "user_deletion_dead_letter",
+            const errorMessage = formatErrorMessage(result.error);
+            const marked = await ctx.runMutation(
+                internal.subscriptions.markUserDeletionDeadLetter,
+                {
                     user_id: context.user_id,
-                    error: result.error,
-                })
+                    work_id: workId,
+                    last_error: errorMessage,
+                }
             );
+            if (marked) {
+                console.error(
+                    JSON.stringify({
+                        event: "user_deletion_dead_letter",
+                        user_id: context.user_id,
+                        error: errorMessage,
+                    })
+                );
+            }
         }
     },
 });
@@ -139,11 +154,20 @@ export const purgeExpiredSubscriptionData = internalAction({
     args: {},
     returns: v.null(),
     handler: async (ctx) => {
+        let hasMore = false;
         for (let pass = 0; pass < 10; pass += 1) {
             const result = await ctx.runMutation(internal.subscriptions.purgeExpiredDataBatch, {});
-            if (!result.has_more) {
+            hasMore = result.has_more;
+            if (!hasMore) {
                 break;
             }
+        }
+        if (hasMore) {
+            await ctx.scheduler.runAfter(
+                1_000,
+                internal.subscriptionsWorkers.purgeExpiredSubscriptionData,
+                {}
+            );
         }
         return null;
     },

@@ -24,6 +24,7 @@ type SubscriptionReconciliationResult = {
 type ReconcileObservedSubscriptionStateOptions = {
     userId: string;
     observedActive: boolean;
+    refresh?: boolean;
     observationKey?: string;
     accessToken?: string | null;
 };
@@ -78,6 +79,7 @@ export function isPendingSubscriptionReconciliation(
 async function requestReconciliation({
     userId,
     observedActive,
+    refresh,
     accessToken,
 }: ReconcileObservedSubscriptionStateOptions): Promise<SubscriptionReconciliationResult> {
     const convexToken = accessToken ?? (await getConvexAccessToken());
@@ -105,6 +107,7 @@ async function requestReconciliation({
                 body: JSON.stringify({
                     expected_user_id: userId,
                     observed_active: observedActive,
+                    ...(refresh ? { refresh: true } : {}),
                 }),
                 signal: abortController.signal,
             }
@@ -174,6 +177,7 @@ export function reconcileObservedSubscriptionState(
     const activeReconciliation = activeReconciliations.get(userId);
     const observationKey = JSON.stringify([
         options.observationKey ?? String(options.observedActive),
+        Boolean(options.refresh),
         options.accessToken ?? "current-token",
     ]);
 

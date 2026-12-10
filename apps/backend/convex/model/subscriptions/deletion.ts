@@ -79,7 +79,10 @@ export async function cleanupDeletedUserHandler(
     }
 
     if (!done) {
-        throw new Error("Remaining user subscription data batches; retrying");
+        await ctx.runMutation(internal.subscriptions.queueUserDeletionCleanup, {
+            user_id: deletion.user_id,
+        });
+        return null;
     }
 
     try {

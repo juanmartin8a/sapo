@@ -13,7 +13,7 @@ Use environment variables for secrets, deployment identity, and a small set of o
 
 ## Required deployment identity & secrets
 
-- **Auth:** `BETTER_AUTH_SECRET`, `CONVEX_SITE_URL`, `CLIENT_ORIGIN`, `DELETE_ACCOUNT_CALLBACK_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and (for Apple Sign-In) `APPLE_CLIENT_ID`, `APPLE_APP_BUNDLE_IDENTIFIER`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`.
+- **Auth:** `BETTER_AUTH_SECRET`, `CONVEX_SITE_URL`, `CLIENT_ORIGIN` (required for HTTP CORS; Better Auth falls back to `https://sapo.surf`), `DELETE_ACCOUNT_CALLBACK_URL` (defaults to `https://sapo.surf/delete-account`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and (for Apple Sign-In) `APPLE_CLIENT_ID`, `APPLE_APP_BUNDLE_IDENTIFIER` (required for native iOS), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`.
 - **Demo access (optional):** `DEMO_ACCESS_EMAIL`, `DEMO_ACCESS_USER_ID`, `DEMO_ACCESS_CODE` (see [DEMO_ACCESS.md](DEMO_ACCESS.md)).
 - **Email:** `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`. Register `https://<deployment>.convex.site/webhooks/resend`.
 - **RevenueCat:**
@@ -27,4 +27,4 @@ Use environment variables for secrets, deployment identity, and a small set of o
 - Uses standard official Convex components: `@convex-dev/better-auth`, `@convex-dev/resend`, `@convex-dev/rate-limiter`, and `@convex-dev/workpool`.
 - Subscription, quota, reservation, webhook, and user-deletion tables live in root `convex/schema.ts`.
 - Production errors and alerting use Convex Dashboard logs/insights and native Exception Reporting (e.g., Sentry) instead of a custom alerts component; `OPERATIONAL_ALERT_EMAIL` is no longer used.
-- Retention schedule: `usage_reservations` purged after **24 hours**, `quota_periods` (frozen or closed) purged **60 days after period end**, terminal `webhook_events` purged after **90 days**, and Resend emails purged after **7 days** (finalized) / **28 days** (abandoned).
+- Retention schedule: `usage_reservations` purged after **24 hours**, `quota_periods` (frozen or closed) purged **60 days after period end**, terminal `webhook_events` purged after **90 days**, expired Better Auth `session`/`verification` records and stale `rateLimit` entries (**24 hours**) purged daily, and Resend emails purged after **7 days** (finalized) / **28 days** (abandoned).

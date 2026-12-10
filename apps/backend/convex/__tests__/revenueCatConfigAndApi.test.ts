@@ -189,11 +189,20 @@ describe("subscriptions/revenueCatApi", () => {
     it("handles customer deletion 404 idempotency and error classification", async () => {
         globalThis.fetch = jest
             .fn<typeof fetch>()
-            .mockResolvedValueOnce(new Response(null, { status: 404 }))
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ type: "resource_missing" }), { status: 404 })
+            )
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ type: "not_found" }), { status: 404 })
+            )
             .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
             .mockResolvedValueOnce(new Response("rate limited", { status: 429 }));
 
         await expect(deleteRevenueCatCustomer("missing_user")).resolves.toBeUndefined();
+        await expect(deleteRevenueCatCustomer("wrong_project")).rejects.toMatchObject({
+            status: 404,
+            retryable: false,
+        });
         await expect(deleteRevenueCatCustomer("u1")).rejects.toMatchObject({
             status: 401,
             retryable: false,

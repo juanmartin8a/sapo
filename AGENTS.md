@@ -4,15 +4,15 @@
 
 - Bun workspace monorepo: `apps/mobile` (Expo + React Native), `apps/web`
   (TanStack Start + Solid 2, Turso, and the translator at `/`), `apps/extension`
-  (Chrome MV3 selection translator), `packages/browser-ai` (shared local server
-  and browser wllama integrations), `packages/client-core` (pure shared client
-  code), and `packages/backend` (Convex).
+  (Chrome MV3 selection translator), `apps/backend` (Convex),
+  `packages/browser-ai` (shared local server and browser wllama integrations),
+  and `packages/client-core` (pure shared client code).
 - Keep mobile `app/` limited to routes and layouts; screens and UI belong in
   `components/`. Stores, hooks, providers, and integrations retain their own dirs.
-- Convex is ordinary tracked source under `packages/backend/convex`, not a Git
+- Convex is ordinary tracked source under `apps/backend/convex`, not a Git
   submodule. It uses standard official Convex components (`@convex-dev/better-auth`,
   `@convex-dev/resend`, `@convex-dev/rate-limiter`, and `@convex-dev/workpool`)
-  with application tables in root `packages/backend/convex/schema.ts`.
+  with application tables in root `apps/backend/convex/schema.ts`.
 - Mobile imports `@sapo/backend/api` and `@sapo/backend/constants/*`; do not add
   client imports of backend implementations. The website uses Turso; its translator uses the same Convex deployment as mobile.
 - Mobile and translator share pure constants and streaming through `@sapo/client-core`.
@@ -40,9 +40,9 @@
 
 ## Generated files
 
-- Do not hand-edit `packages/backend/convex/**/_generated/`. Regenerate using the
+- Do not hand-edit `apps/backend/convex/**/_generated/`. Regenerate using the
   backend workspace's Convex CLI and preserve committed output.
-- Edit `packages/backend/convex/prompts/*.md`, run `bun run prompts:generate`,
+- Edit `apps/backend/convex/prompts/*.md`, run `bun run prompts:generate`,
   and commit the generated prompt bundle with the Markdown.
 - Do not hand-edit `apps/mobile/expo-env.d.ts`; Expo owns it.
 - Mobile SVG imports are React components through the existing Metro transformer.

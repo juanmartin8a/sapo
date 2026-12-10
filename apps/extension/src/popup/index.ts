@@ -1,6 +1,5 @@
 import { SERVER_PRESETS, normalizeServerUrl } from "@sapo/browser-ai/config";
 import { listServerModels } from "@sapo/browser-ai/server";
-import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/client-core/translation-stream";
 import {
     ACTIVATION_RECHECK_MS,
     MODEL_CHANNEL,
@@ -130,8 +129,8 @@ function renderAccount() {
           ? "Couldn’t check access"
           : canUseOnline()
             ? "Polyglot"
-            : access?.status === "free"
-              ? "Free"
+            : access?.status === "inactive"
+              ? "No active subscription"
               : access?.status === "activating"
                 ? "Activating Polyglot…"
                 : "";
@@ -228,7 +227,9 @@ function renderProvider() {
         : setupNeeded
           ? ""
           : "Browser model";
-    providerDescription.textContent = usingLocal ? localDescription : SUBSCRIPTION_REQUIRED_MESSAGE;
+    providerDescription.textContent = usingLocal
+        ? localDescription
+        : "Polyglot · Translation and respelling";
     providerDescription.hidden = !providerDescription.textContent;
     localSetup.hidden = !usingLocal || (!setupNeeded && !offerLocal);
     localSetup.textContent = setupNeeded ? "Set up Local AI" : "Use Local";

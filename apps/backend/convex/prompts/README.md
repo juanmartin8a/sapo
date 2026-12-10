@@ -9,7 +9,7 @@ Set these in the Convex dashboard for each deployment (development and productio
 | Variable | Value |
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID containing the gateway and Workers AI access. |
-| `CLOUDFLARE_AI_GATEWAY_ID` | Gateway ID/slug, not its complete URL. Required for respelling. |
+| `CLOUDFLARE_AI_GATEWAY_ID` | Gateway ID/slug, not its complete URL. Required for respelling and combined translate-then-respell. |
 | `CLOUDFLARE_API_TOKEN` | Secret account-scoped token with **AI Gateway Run**, **Workers AI Read**, and **Workers AI Edit** permissions. |
 
 Create a gateway and enable Authenticated Gateway. To use GPT without an OpenAI key in Convex, load Cloudflare Unified Billing credits and confirm the gateway can run `gpt-6-luna`. Alternatively, store an OpenAI key with access to that model as the default OpenAI BYOK credential in the gateway. GPT still runs on OpenAI infrastructure through Cloudflare; Gemma runs on Workers AI. Translation uses direct Workers AI billing/access, separately from the gateway's Unified Billing balance.
@@ -18,7 +18,7 @@ The backend no longer reads `OPENAI_API_KEY`, `OPENAI_SAPOPINGUINO_PROMPT_ID`, `
 
 ## Editing and deploying prompts
 
-Edit `respell.md` or `translate.md`, then run `bun run prompts:generate` from the monorepo root. Commit the Markdown and `packages/backend/convex/model/sapopinguino/prompts.generated.ts` together in the monorepo. The generated module is required because the Convex isolate has no runtime filesystem access and the installed bundler has no Markdown loader. Never edit it manually.
+Edit `respell.md` or `translate.md`, then run `bun run prompts:generate` from the monorepo root. Commit the Markdown and `apps/backend/convex/model/sapopinguino/prompts.generated.ts` together in the monorepo. The generated module is required because the Convex isolate has no runtime filesystem access and the installed bundler has no Markdown loader. Never edit it manually.
 
 Use `bun run convex:dev` or `bun run convex:deploy` from the monorepo root to regenerate before starting Convex. After subsequent Markdown edits during a running dev session, rerun `bun run prompts:generate`. If invoking the Convex CLI directly, generate first. `bun run prompts:check` and the provider test detect stale bundles.
 

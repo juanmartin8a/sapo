@@ -204,4 +204,32 @@ describe("subscription reconciliation client", () => {
         expect(isSubscriptionReconciliationAuthMismatch(deletionError)).toBe(false);
         expect(isSubscriptionReconciliationDeletionInProgress(deletionError)).toBe(true);
     });
+
+    it("sends refresh: true when requested", async () => {
+        const fetchMock = jest.fn(async () => new Response(JSON.stringify({
+            ok: true,
+            status: "active",
+            subscription: {
+                has_active_subscription: true,
+                plan_key: "polyglot",
+            },
+        }), { status: 200 })) as jest.MockedFunction<typeof fetch>;
+        globalThis.fetch = fetchMock;
+
+        await expect(reconcileObservedSubscriptionState({
+            userId: "user_1",
+            observedActive: true,
+            refresh: true,
+            accessToken: "token_1",
+        })).resolves.toMatchObject({ status: "active" });
+
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({
+            method: "POST",
+            body: JSON.stringify({
+                expected_user_id: "user_1",
+                observed_active: true,
+                refresh: true,
+            }),
+        });
+    });
 });

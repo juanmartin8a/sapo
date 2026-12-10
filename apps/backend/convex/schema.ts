@@ -23,6 +23,7 @@ export default defineSchema({
         access_expires_at_ms: v.optional(v.number()),
         expiration_check_at_ms: v.optional(v.number()),
         activating_until_ms: v.optional(v.number()),
+        swr_sync_claimed_until_ms: v.optional(v.number()),
         last_synced_at_ms: v.number(),
         updated_at_ms: v.number(),
     })

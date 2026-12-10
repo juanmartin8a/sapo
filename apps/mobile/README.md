@@ -23,7 +23,7 @@ prebuilt React Native binaries; building Hermes from source is no longer needed.
 - `constants/`: static configuration and domain data
 - `types/`: shared TypeScript contracts
 - `utils/`: pure, framework-independent helpers
-- `../../packages/backend`: Convex workspace; import `@sapo/backend/api` and public constants
+- `../backend`: Convex workspace; import `@sapo/backend/api` and public constants
 
 ## Get started
 

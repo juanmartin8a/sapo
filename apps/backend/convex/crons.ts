@@ -11,6 +11,13 @@ crons.interval(
 );
 
 crons.interval(
+    "purge expired auth data",
+    { hours: 24 },
+    internal.auth.cleanupExpiredAuthData,
+    {}
+);
+
+crons.interval(
     "reconcile expired subscriptions",
     { minutes: 5 },
     internal.subscriptionsWorkers.reconcileExpiredSubscriptions,

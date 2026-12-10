@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import type { ActionCtx } from "../_generated/server";
 import {
     decodeJwtClaims,
     generateAppleClientSecret,
     isAppleAuthConfigured,
 } from "../model/auth/appleTokens";
-import { resolveBetterAuthUserId } from "../model/auth/auth";
+import { cleanupExpiredAuthData, resolveBetterAuthUserId } from "../model/auth/auth";
 import { getDemoAccessEmail, matchesDemoCode } from "../model/auth/demoAccess";
 import { getEmailTestMode } from "../model/email";
 
@@ -86,5 +87,22 @@ describe("auth helpers", () => {
 
         process.env.EMAIL_TEST_MODE = "yes";
         expect(() => getEmailTestMode()).toThrow(/EMAIL_TEST_MODE/);
+    });
+
+    it("purges expired Better Auth session, verification, and rateLimit rows and schedules continuation when needed", async () => {
+        const runMutation = jest.fn(async (_fn: unknown, args: { input: { model: string } }) => ({
+            count: args.input.model === "session" ? 100 : 2,
+            isDone: args.input.model !== "session",
+        }));
+        const runAfter = jest.fn(async () => "sched_1");
+        const ctx = {
+            runMutation,
+            scheduler: { runAfter },
+        } as unknown as ActionCtx;
+
+        await expect(cleanupExpiredAuthData(ctx)).resolves.toBeNull();
+        // 10 batches for session (not done) + 1 each for verification and rateLimit
+        expect(runMutation).toHaveBeenCalledTimes(12);
+        expect(runAfter).toHaveBeenCalledTimes(1);
     });
 });

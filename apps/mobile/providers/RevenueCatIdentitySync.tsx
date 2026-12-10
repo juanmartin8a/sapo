@@ -261,9 +261,16 @@ export default function RevenueCatIdentitySync() {
                 return;
             }
 
+            const storeState = useSubscriptionStatusStore.getState();
+            const shouldForceRefresh =
+                !observedActive &&
+                storeState.userId === userId &&
+                storeState.hasActiveSubscription === true;
+
             await reconcileObservedSubscriptionState({
                 userId,
                 observedActive,
+                refresh: shouldForceRefresh,
                 observationKey: fingerprint,
             });
 

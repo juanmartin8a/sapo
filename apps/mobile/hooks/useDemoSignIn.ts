@@ -25,9 +25,13 @@ export default function useDemoSignIn() {
             router.dismissTo(APP_ROUTES.AUTH);
             const result = await signInWithDemoCode(code);
             if (result.error) {
-                handleSignInError(result.error.status === 429
-                    ? 'Too many attempts. Try again later.'
-                    : 'Incorrect access code. Please try again.');
+                handleSignInError(
+                    result.error.status === 429
+                        ? 'Too many attempts. Try again later.'
+                        : result.error.status === 503
+                            ? 'Demo access is currently unavailable. Please try again later.'
+                            : 'Incorrect access code. Please try again.'
+                );
                 return;
             }
             const session = await authClient.getSession();

@@ -1,1 +1,1 @@
-export const ABORT_ERROR_NAME = "AbortError";
+export { ABORT_ERROR_NAME } from "@sapo/client-core/constants/errors";

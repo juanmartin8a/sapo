@@ -32,6 +32,7 @@ function createWebAuthClient() {
                             const path = new URL(context.request.url).pathname;
                             if (
                                 path.endsWith("/sign-out") ||
+                                path.endsWith("/delete-user") ||
                                 (path.endsWith("/get-session") &&
                                     context.data?.user?.id !== cachedToken?.userId)
                             )

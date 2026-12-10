@@ -30,6 +30,7 @@ import {
     SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
 } from "@/constants/subscription";
 import {
+    getRevenueCatSubscriptionFingerprint,
     hasActiveRevenueCatSubscription,
     hasRevenueCatConfig,
     isReceiptAlreadyInUseRevenueCatError,
@@ -231,6 +232,7 @@ export default function SubscriptionScreen() {
                 const reconciliationResult = await reconcileObservedSubscriptionState({
                     userId,
                     observedActive: observedActiveBeforePurchase,
+                    observationKey: getRevenueCatSubscriptionFingerprint(currentCustomerInfo),
                 });
                 if (!isCurrentPurchase()) return;
                 prePurchaseStatus = reconciliationResult.status;
@@ -308,6 +310,7 @@ export default function SubscriptionScreen() {
                 const reconciliationResult = await reconcileObservedSubscriptionState({
                     userId,
                     observedActive: hasActiveClientSubscription,
+                    observationKey: getRevenueCatSubscriptionFingerprint(customerInfo),
                 });
                 if (!isCurrentPurchase()) return;
                 purchaseReconciliationStatus = reconciliationResult.status;

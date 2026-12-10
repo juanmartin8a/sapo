@@ -9,6 +9,7 @@ import {
 } from "./config";
 
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+const MAX_WEBHOOK_TARGET_USER_IDS = 100;
 const HMAC_REPLAY_TOLERANCE_SECONDS = 5 * 60;
 const ANONYMOUS_RC_PREFIX = "$RCAnonymousID:";
 
@@ -35,22 +36,20 @@ export async function verifyRevenueCatHmacSignature(
 ): Promise<boolean> {
     const parts = signatureHeader.split(",").map((part) => part.trim());
     let timestamp: string | null = null;
-    let signatureHex: string | null = null;
+    const signatureHexCandidates: string[] = [];
 
     for (const part of parts) {
         if (part.startsWith("t=")) {
             timestamp = part.slice(2).trim();
         } else if (part.startsWith("v1=")) {
-            signatureHex = part.slice(3).trim().toLowerCase();
+            const candidate = part.slice(3).trim().toLowerCase();
+            if (/^[0-9a-f]{64}$/.test(candidate)) {
+                signatureHexCandidates.push(candidate);
+            }
         }
     }
 
-    if (
-        !timestamp ||
-        !/^\d+$/.test(timestamp) ||
-        !signatureHex ||
-        !/^[0-9a-f]{64}$/.test(signatureHex)
-    ) {
+    if (!timestamp || !/^\d+$/.test(timestamp) || signatureHexCandidates.length === 0) {
         return false;
     }
 
@@ -71,7 +70,8 @@ export async function verifyRevenueCatHmacSignature(
         key,
         new TextEncoder().encode(`${timestamp}.${rawBody}`)
     );
-    return timingSafeEqual(signatureHex, bytesToHex(new Uint8Array(mac)));
+    const expectedHex = bytesToHex(new Uint8Array(mac));
+    return signatureHexCandidates.some((candidate) => timingSafeEqual(candidate, expectedHex));
 }
 
 export async function isAuthorizedRevenueCatWebhook(
@@ -114,6 +114,9 @@ export async function isAuthorizedRevenueCatWebhook(
 function collectNonAnonymousUserIds(event: Record<string, unknown>): string[] {
     const ids = new Set<string>();
     const addCandidate = (value: unknown) => {
+        if (ids.size >= MAX_WEBHOOK_TARGET_USER_IDS) {
+            return;
+        }
         const id = parseString(value);
         if (id && !id.startsWith(ANONYMOUS_RC_PREFIX)) {
             ids.add(id);
@@ -123,7 +126,7 @@ function collectNonAnonymousUserIds(event: Record<string, unknown>): string[] {
     addCandidate(event.app_user_id);
     addCandidate(event.original_app_user_id);
 
-    for (const field of ["aliases", "transferred_from", "transferred_to"] as const) {
+    for (const field of ["transferred_from", "transferred_to", "aliases"] as const) {
         const list = event[field];
         if (Array.isArray(list)) {
             for (const entry of list) {
