@@ -184,7 +184,7 @@ button {
     padding: 6px 12px;
     cursor: pointer;
 }
-select:is(:hover, :focus-visible):not(:disabled) {
+select:hover:not(:disabled) {
     background-color: var(--raised);
 }
 .modes button[aria-pressed="true"] {
@@ -209,9 +209,13 @@ select:is(:hover, :focus-visible):not(:disabled) {
 .submit[aria-disabled="true"] {
     cursor: default;
 }
-:where(button, select, input):focus-visible {
+:where(button, select, input):focus-visible,
+select:open {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+}
+.language-control > select:is(:focus-visible, :open) {
+    outline: none;
 }
 :is(button, select, input):disabled {
     opacity: 0.55;

@@ -1946,7 +1946,6 @@
             padding-inline-end: 12px;
         }
     }
-    .local-model-settings input:focus-visible,
     .language-dialog .search-input:focus-visible {
         outline-offset: 0;
     }

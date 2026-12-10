@@ -81,6 +81,7 @@ export default function LocalModelDropdown() {
                 id={id}
                 class="model-dropdown-panel"
                 popover="auto"
+                autofocus
                 aria-label="Models"
                 aria-modal="false"
             >

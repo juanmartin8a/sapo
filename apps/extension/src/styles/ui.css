@@ -135,11 +135,15 @@ button:disabled {
     opacity: 0.55;
     cursor: default;
 }
-:where(a, button, input, select):focus-visible {
+:where(a, button, input, select):focus-visible,
+select:open {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
-.popup :where(input, select):focus-visible {
+.language-control > select:is(:focus-visible, :open) {
+    outline: none;
+}
+.popup :where(input, select:not(.language-control > select)):focus-visible {
     background: var(--raised);
 }
 button.primary {
@@ -388,7 +392,7 @@ label > :is(input, select) {
     padding-block: 4px;
 }
 .row > select:hover,
-.language-control > select:hover {
+.language-control > select:hover:not(:disabled) {
     background: var(--raised);
 }
 .field-label {
