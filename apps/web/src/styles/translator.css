@@ -1947,7 +1947,6 @@
         }
     }
     .local-model-settings input:focus-visible,
-    .local-model-settings select:focus-visible,
     .language-dialog .search-input:focus-visible {
         outline-offset: 0;
     }
@@ -2004,7 +2003,9 @@
     .model-dropdown-panel .local-model-details {
         display: grid;
         grid-template-rows: 0fr;
-        /* Keep the bottom gutter inside the animated clipping box. */
+        /* Include the side gutters in the clip so focus outlines stay visible. */
+        margin-inline: calc(-1 * var(--model-panel-padding));
+        padding-inline: var(--model-panel-padding);
         min-height: var(--model-panel-padding);
         overflow: hidden;
         opacity: 0;

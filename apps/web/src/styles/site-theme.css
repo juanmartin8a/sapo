@@ -296,6 +296,10 @@
     .model-dropdown-panel :focus-visible {
         outline-color: var(--picker-ink);
     }
+    :is(.local-model-settings, .model-dropdown-panel) select:is(:focus-visible, :open) {
+        outline: 2px solid var(--site-focus);
+        outline-offset: 0;
+    }
 }
 :root .translator.site-themed.translator-pwa {
     .mobile-tabs,
