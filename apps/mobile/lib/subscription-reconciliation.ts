@@ -1,4 +1,5 @@
 import { ABORT_ERROR_NAME } from "@/constants/errors";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@/constants/subscription";
 import { HTTP_ROUTES } from "@sapo/backend/constants/http";
 import { getConvexAccessToken } from "@/lib/auth-client";
 import { getRequiredConvexSiteUrl } from "@/lib/client-config";
@@ -7,7 +8,6 @@ const SUBSCRIPTION_RECONCILIATION_STATUSES = {
     ACTIVE: "active",
     INACTIVE: "inactive",
     ACTIVATING: "activating",
-    RECONCILING: "reconciling",
 } as const;
 
 export type SubscriptionReconciliationStatus =
@@ -39,11 +39,13 @@ const activeReconciliations = new Map<
 
 class SubscriptionReconciliationError extends Error {
     readonly status?: number;
+    readonly code?: string;
 
-    constructor(message: string, status?: number) {
+    constructor(message: string, status?: number, code?: string) {
         super(message);
         this.name = "SubscriptionReconciliationError";
         this.status = status;
+        this.code = code;
     }
 }
 
@@ -60,8 +62,7 @@ function isSubscriptionReconciliationResult(
         response.ok === true &&
         (response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVE ||
             response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.INACTIVE ||
-            response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVATING ||
-            response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.RECONCILING) &&
+            response.status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVATING) &&
         Boolean(subscription) &&
         typeof subscription === "object" &&
         typeof (subscription as Record<string, unknown>).has_active_subscription === "boolean"
@@ -71,10 +72,7 @@ function isSubscriptionReconciliationResult(
 export function isPendingSubscriptionReconciliation(
     status: SubscriptionReconciliationStatus | null | undefined
 ) {
-    return (
-        status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVATING ||
-        status === SUBSCRIPTION_RECONCILIATION_STATUSES.RECONCILING
-    );
+    return status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVATING;
 }
 
 async function requestReconciliation({
@@ -107,7 +105,6 @@ async function requestReconciliation({
                 body: JSON.stringify({
                     expected_user_id: userId,
                     observed_active: observedActive,
-                    accepts_null_plan_key: true,
                 }),
                 signal: abortController.signal,
             }
@@ -124,15 +121,16 @@ async function requestReconciliation({
         }
 
         if (!response.ok || !isSubscriptionReconciliationResult(parsedResponse)) {
-            const errorMessage =
+            const errorCode =
                 parsedResponse &&
                 typeof parsedResponse === "object" &&
                 typeof (parsedResponse as Record<string, unknown>).error === "string"
                 ? (parsedResponse as Record<string, unknown>).error as string
                 : undefined;
             throw new SubscriptionReconciliationError(
-                errorMessage ?? `Subscription reconciliation failed with status ${response.status}`,
-                response.status
+                errorCode ?? `Subscription reconciliation failed with status ${response.status}`,
+                response.status,
+                errorCode
             );
         }
 
@@ -148,9 +146,20 @@ async function requestReconciliation({
     }
 }
 
+export function isSubscriptionReconciliationDeletionInProgress(error: unknown) {
+    return (
+        error instanceof SubscriptionReconciliationError &&
+        error.status === 409 &&
+        error.code === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS
+    );
+}
+
 export function isSubscriptionReconciliationAuthMismatch(error: unknown) {
-    return error instanceof SubscriptionReconciliationError &&
-        (error.status === 401 || error.status === 409);
+    return (
+        error instanceof SubscriptionReconciliationError &&
+        (error.status === 401 ||
+            (error.status === 409 && !isSubscriptionReconciliationDeletionInProgress(error)))
+    );
 }
 
 export function reconcileObservedSubscriptionState(

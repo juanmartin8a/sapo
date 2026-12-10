@@ -47,7 +47,7 @@
   "jest": {
     "testEnvironment": "node",
     "transform": {
-      "^.+\\.[jt]sx?$": [
+      "^.+\\.[cm]?[jt]sx?$": [
         "babel-jest",
         {
           "presets": [
@@ -63,6 +63,7 @@
           ]
         }
       ]
-    }
+    },
+    "transformIgnorePatterns": []
   }
 }

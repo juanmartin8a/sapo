@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { reconcileObservedSubscriptionState } from "@/lib/subscription-reconciliation";
+import {
+    isSubscriptionReconciliationAuthMismatch,
+    isSubscriptionReconciliationDeletionInProgress,
+    reconcileObservedSubscriptionState,
+} from "@/lib/subscription-reconciliation";
 
 jest.mock("@/lib/auth-client", () => ({
     getConvexAccessToken: jest.fn(),
@@ -41,7 +45,6 @@ describe("subscription reconciliation client", () => {
             body: JSON.stringify({
                 expected_user_id: "user_1",
                 observed_active: true,
-                accepts_null_plan_key: true,
             }),
         });
     });
@@ -172,5 +175,33 @@ describe("subscription reconciliation client", () => {
             observedActive: true,
             accessToken: "token_1",
         })).rejects.toThrow("Subscription reconciliation failed with status 200");
+    });
+
+    it("treats 409 user_mismatch as auth mismatch but not 409 user_deletion_in_progress", async () => {
+        globalThis.fetch = jest
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ error: "user_mismatch" }), { status: 409 })
+            )
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ error: "user_deletion_in_progress" }), { status: 409 })
+            );
+
+        const mismatchError = await reconcileObservedSubscriptionState({
+            userId: "user_1",
+            observedActive: false,
+            accessToken: "token_1",
+        }).catch((error: unknown) => error);
+        expect(isSubscriptionReconciliationAuthMismatch(mismatchError)).toBe(true);
+        expect(isSubscriptionReconciliationDeletionInProgress(mismatchError)).toBe(false);
+
+        const deletionError = await reconcileObservedSubscriptionState({
+            userId: "user_1",
+            observedActive: false,
+            accessToken: "token_1",
+        }).catch((error: unknown) => error);
+        expect(deletionError).toBeInstanceOf(Error);
+        expect(isSubscriptionReconciliationAuthMismatch(deletionError)).toBe(false);
+        expect(isSubscriptionReconciliationDeletionInProgress(deletionError)).toBe(true);
     });
 });

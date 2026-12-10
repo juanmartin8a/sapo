@@ -512,7 +512,6 @@ test("refreshing an inactive plan asks Convex to reconcile without sending trans
         assert.deepEqual(JSON.parse(String(init?.body)), {
             expected_user_id: "first",
             observed_active: false,
-            accepts_null_plan_key: true,
             refresh: true,
         });
         assert.equal(auth.state.isRefreshingPlan, false);
@@ -529,6 +528,38 @@ test("refreshing an inactive plan asks Convex to reconcile without sending trans
         flush();
         assert.equal(auth.state.isSubscriptionActivating, false);
         assert.equal(auth.state.hasActiveSubscription, true);
+    } finally {
+        dispose();
+    }
+});
+
+test("plan refresh reports account deletion in progress on 409 user_deletion_in_progress", async (context) => {
+    const { auth, dispose } = setup();
+    let call = 0;
+    context.mock.method(globalThis, "fetch", async () => {
+        call++;
+        if (call === 1) {
+            return new Response(JSON.stringify({ error: "user_deletion_in_progress" }), {
+                status: 409,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+        return new Response(JSON.stringify({ error: "user_mismatch" }), {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+        });
+    });
+    try {
+        await authenticate(auth);
+        await auth.refreshPlan();
+        flush();
+        assert.equal(auth.state.planRefreshError, "Account deletion is in progress.");
+        assert.equal(auth.state.isRefreshingPlan, false);
+
+        await auth.refreshPlan();
+        flush();
+        assert.equal(auth.state.planRefreshError, "Couldn’t refresh your plan. Please try again.");
+        assert.equal(auth.state.isRefreshingPlan, false);
     } finally {
         dispose();
     }

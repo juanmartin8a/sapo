@@ -1,17 +1,18 @@
 import {
     DEFAULT_SUBSCRIPTION_PLAN_LIMITS,
-    type SubscriptionPlanKey,
     type SubscriptionUsageOperation,
 } from "@sapo/backend/constants/subscriptions";
 
-export { SUBSCRIPTION_PLAN_KEYS, SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
+export { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
 
 export const SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE = "Subscription linked elsewhere";
 export const SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE = "Session changed";
+export const SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE = "Account deletion in progress";
+export const SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE =
+    "This account is currently being deleted.";
 
 export const SUBSCRIPTION_PLAN_LIMITS = DEFAULT_SUBSCRIPTION_PLAN_LIMITS;
 
-export type { SubscriptionPlanKey };
 export type TransformationOperation = SubscriptionUsageOperation;
 
 export type OnlineAction = TransformationOperation | "translate-and-respell";

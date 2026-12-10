@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { NonRetryableError } from "@convex-dev/workpool";
 import type { ActionCtx } from "../_generated/server";
+import { revenueCatPool } from "../lib/workpool";
 import { respellPrompt, translatePrompt } from "../model/sapopinguino/prompts.generated";
 import {
     cleanupDeletedUserHandler,
@@ -108,9 +109,12 @@ describe("subscriptions/deletion & activation retries", () => {
             .fn<typeof fetch>()
             .mockResolvedValue(new Response("upstream unavailable", { status: 503 }));
 
+        const enqueueActionSpy = jest
+            .spyOn(revenueCatPool, "enqueueAction")
+            .mockResolvedValue("work_next" as never);
         const now = Date.now();
         let queryCall = 0;
-        const runMutation = jest.fn(async () => "work_next");
+        const runMutation = jest.fn(async () => null);
         const ctx = {
             runQuery: jest.fn(async () => {
                 queryCall += 1;
@@ -133,10 +137,20 @@ describe("subscriptions/deletion & activation retries", () => {
             runMutation,
         } as unknown as ActionCtx;
 
-        await expect(
-            retryActivationHandler(ctx, { user_id: "user_1", attempt: 0 })
-        ).resolves.toBeNull();
-        // Should have enqueued attempt 1 via Workpool instead of silently aborting!
-        expect(runMutation).toHaveBeenCalledTimes(1);
+        try {
+            await expect(
+                retryActivationHandler(ctx, { user_id: "user_1", attempt: 0 })
+            ).resolves.toBeNull();
+            // Should have enqueued attempt 1 via Workpool instead of clearing activating state!
+            expect(runMutation).not.toHaveBeenCalled();
+            expect(enqueueActionSpy).toHaveBeenCalledTimes(1);
+            expect(enqueueActionSpy.mock.calls[0]?.[2]).toEqual({
+                user_id: "user_1",
+                attempt: 1,
+            });
+            expect(enqueueActionSpy.mock.calls[0]?.[3]).toMatchObject({ retry: false });
+        } finally {
+            enqueueActionSpy.mockRestore();
+        }
     });
 });

@@ -56,15 +56,7 @@ export const formatDisplayPrice = (priceString: string | undefined) => {
 };
 
 export const isPurchaseCancelledError = (error: unknown) => {
-    if (!error || typeof error !== "object") {
-        return false;
-    }
-
-    if ("userCancelled" in error && error.userCancelled === true) {
-        return true;
-    }
-
-    if (!("code" in error)) {
+    if (!error || typeof error !== "object" || !("code" in error)) {
         return false;
     }
 

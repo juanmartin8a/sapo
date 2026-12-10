@@ -2,6 +2,7 @@ import { createStore } from "solid-js";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api } from "@sapo/backend/api";
 import { HTTP_ROUTES } from "@sapo/backend/constants/http";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
 import {
     clearConvexAccessToken,
     getAuthClient,
@@ -276,7 +277,6 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                     body: JSON.stringify({
                         expected_user_id: userId,
                         observed_active: false,
-                        accepts_null_plan_key: true,
                         refresh: true,
                     }),
                     signal: controller.signal,
@@ -288,6 +288,17 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                     draft.planRefreshError = "Too many plan refreshes. Please try again later.";
                 });
                 return;
+            }
+            if (response.status === 409) {
+                const payload = (await response.json().catch(() => null)) as {
+                    error?: unknown;
+                } | null;
+                if (payload?.error === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS) {
+                    setState((draft) => {
+                        draft.planRefreshError = "Account deletion is in progress.";
+                    });
+                    return;
+                }
             }
             if (!response.ok) throw new Error("Subscription reconciliation failed.");
 

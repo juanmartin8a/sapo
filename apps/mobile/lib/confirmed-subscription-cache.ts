@@ -1,8 +1,4 @@
 import {
-    SUBSCRIPTION_PLAN_KEYS,
-    type SubscriptionPlanKey,
-} from "@/constants/subscription";
-import {
     deleteSecureStorageItem,
     getSecureStorageItem,
     setSecureStorageItem,
@@ -15,7 +11,6 @@ const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000;
 export type ConfirmedSubscriptionSnapshot = {
     userId: string;
     status: "active" | "inactive";
-    planKey: SubscriptionPlanKey | null;
     accessExpiresAtMs: number | null;
     confirmedAtMs: number;
 };
@@ -40,8 +35,6 @@ export function parseConfirmedSubscriptionSnapshot(
         typeof snapshot.userId !== "string" ||
         snapshot.userId.length === 0 ||
         (snapshot.status !== "active" && snapshot.status !== "inactive") ||
-        (isActive && snapshot.planKey !== SUBSCRIPTION_PLAN_KEYS.POLYGLOT) ||
-        (!isActive && snapshot.planKey !== null && snapshot.planKey !== "free") ||
         typeof snapshot.confirmedAtMs !== "number" ||
         !Number.isFinite(snapshot.confirmedAtMs) ||
         (isActive &&
@@ -52,8 +45,11 @@ export function parseConfirmedSubscriptionSnapshot(
     }
 
     return {
-        ...(snapshot as StoredConfirmedSubscriptionSnapshot),
-        planKey: isActive ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null,
+        version: CACHE_VERSION,
+        userId: snapshot.userId,
+        status: snapshot.status,
+        accessExpiresAtMs: isActive ? (accessExpiresAtMs as number) : null,
+        confirmedAtMs: snapshot.confirmedAtMs,
     };
 }
 

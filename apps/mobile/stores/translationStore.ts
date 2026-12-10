@@ -1,6 +1,5 @@
 import { Alert } from "react-native";
 import { create } from "zustand";
-import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 
 import {
     isLocalTranslationAbortError,
@@ -439,10 +438,9 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
 
                 if (result.type === "http-error") {
                     if (isActiveRequest()) {
-                        const { errorCode, message }: { errorCode?: string | null; message: string } = result;
-                        const subscriptionRequired = errorCode === undefined
-                            ? message === SUBSCRIPTION_REQUIRED_MESSAGE
-                            : errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED;
+                        const { errorCode, message } = result;
+                        const subscriptionRequired =
+                            errorCode === SUBSCRIPTION_QUOTA_ERROR_CODES.SUBSCRIPTION_REQUIRED;
                         if (subscriptionRequired) {
                             const localOption = action === "translate"
                                 ? " You can translate locally for free with a downloaded model."
@@ -489,10 +487,6 @@ const useTranslationStore = create<TranslationStoreState>((set, get) => {
                         markStreamError();
                     }
                     return;
-                }
-
-                if (result.type === "completed" && isActiveRequest()) {
-                    setIdleTranslateButtonState();
                 }
             } finally {
                 if (isActiveRequest()) {

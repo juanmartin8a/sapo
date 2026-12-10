@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
-import { SUBSCRIPTION_PLAN_KEYS } from "@/constants/subscription";
 import {
     clearConfirmedSubscriptionSnapshot,
     loadConfirmedSubscriptionSnapshot,
@@ -16,17 +15,14 @@ jest.mock("@/lib/confirmed-subscription-cache", () => ({
 
 const activeSubscription = {
     status: "active" as const,
-    planKey: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
     accessExpiresAtMs: 10_000,
 };
 const inactiveSubscription = {
     status: "inactive" as const,
-    planKey: null,
     accessExpiresAtMs: null,
 };
 const activatingSubscription = {
     status: "activating" as const,
-    planKey: null,
     accessExpiresAtMs: null,
 };
 
@@ -38,7 +34,6 @@ describe("subscription status store", () => {
             userId: null,
             status: "inactive",
             hasActiveSubscription: false,
-            planKey: null,
             accessExpiresAtMs: null,
         });
     });
@@ -159,7 +154,6 @@ describe("subscription status store", () => {
         jest.mocked(loadConfirmedSubscriptionSnapshot).mockResolvedValueOnce({
             userId: "user-a",
             status: "active",
-            planKey: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             accessExpiresAtMs: 10_000,
             confirmedAtMs: 5_000,
         });
@@ -172,7 +166,6 @@ describe("subscription status store", () => {
             userId: "user-a",
             status: "active",
             hasActiveSubscription: true,
-            planKey: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             accessExpiresAtMs: 10_000,
         });
     });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { SUBSCRIPTION_PLAN_KEYS } from "@/constants/subscription";
 import { parseConfirmedSubscriptionSnapshot } from "@/lib/confirmed-subscription-cache";
 
 describe("confirmed subscription cache", () => {
@@ -9,17 +8,18 @@ describe("confirmed subscription cache", () => {
             version: 1,
             userId: "user-a",
             status: "active",
-            planKey: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             accessExpiresAtMs: 10_000,
             confirmedAtMs: 5_000,
-        })).toMatchObject({
+        })).toEqual({
+            version: 1,
             userId: "user-a",
             status: "active",
             accessExpiresAtMs: 10_000,
+            confirmedAtMs: 5_000,
         });
     });
 
-    it("reads an old inactive snapshot without carrying over its former plan", () => {
+    it("accepts a valid inactive snapshot and strips unknown legacy fields", () => {
         expect(parseConfirmedSubscriptionSnapshot({
             version: 1,
             userId: "user-a",
@@ -27,7 +27,13 @@ describe("confirmed subscription cache", () => {
             planKey: "free",
             accessExpiresAtMs: null,
             confirmedAtMs: 5_000,
-        })).toMatchObject({ status: "inactive", planKey: null });
+        })).toEqual({
+            version: 1,
+            userId: "user-a",
+            status: "inactive",
+            accessExpiresAtMs: null,
+            confirmedAtMs: 5_000,
+        });
     });
 
     it("rejects malformed and unbounded active snapshots", () => {
@@ -36,7 +42,6 @@ describe("confirmed subscription cache", () => {
             version: 1,
             userId: "user-a",
             status: "active",
-            planKey: SUBSCRIPTION_PLAN_KEYS.POLYGLOT,
             accessExpiresAtMs: null,
             confirmedAtMs: 5_000,
         })).toBeNull();

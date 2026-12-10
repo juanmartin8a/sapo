@@ -1,6 +1,5 @@
 import { create } from "zustand";
 
-import { SUBSCRIPTION_PLAN_KEYS, type SubscriptionPlanKey } from "@/constants/subscription";
 import {
     clearConfirmedSubscriptionSnapshot,
     loadConfirmedSubscriptionSnapshot,
@@ -16,7 +15,6 @@ interface SubscriptionStatusStoreProps {
     status: SubscriptionStatus;
     // Activation retains the latest access value confirmed by Convex.
     hasActiveSubscription: boolean | null;
-    planKey: SubscriptionPlanKey | null;
     accessExpiresAtMs: number | null;
 
     setCurrentUser: (userId: string | null) => void;
@@ -47,7 +45,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
     userId: null,
     status: "inactive",
     hasActiveSubscription: false,
-    planKey: null,
     accessExpiresAtMs: null,
     setCurrentUser: (userId) => {
         set((state) => {
@@ -59,7 +56,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
                 userId,
                 status: userId ? "checking" : "inactive",
                 hasActiveSubscription: userId ? null : false,
-                planKey: null,
                 accessExpiresAtMs: null,
             };
         });
@@ -84,7 +80,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             return {
                 status: snapshot.status,
                 hasActiveSubscription: snapshot.status === "active",
-                planKey: snapshot.planKey,
                 accessExpiresAtMs: snapshot.accessExpiresAtMs,
             };
         });
@@ -103,7 +98,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             const expired = subscription.accessExpiresAtMs === null || subscription.accessExpiresAtMs <= nowMs;
             const status = subscription.status === "active" && expired ? "inactive" : subscription.status;
             const hasActiveSubscription = getHasActiveSubscription(status, state.hasActiveSubscription);
-            const planKey = hasActiveSubscription === true ? SUBSCRIPTION_PLAN_KEYS.POLYGLOT : null;
             const accessExpiresAtMs = status === "active"
                 ? subscription.accessExpiresAtMs
                 : status === "activating"
@@ -114,7 +108,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
                 confirmedSnapshot = {
                     userId,
                     status,
-                    planKey,
                     accessExpiresAtMs,
                     confirmedAtMs: nowMs,
                 };
@@ -123,7 +116,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             return {
                 status,
                 hasActiveSubscription,
-                planKey,
                 accessExpiresAtMs,
             };
         });
@@ -146,7 +138,6 @@ const useSubscriptionStatusStore = create<SubscriptionStatusStoreProps>((set) =>
             return {
                 status: state.status === "activating" ? "activating" : "inactive",
                 hasActiveSubscription: false,
-                planKey: null,
                 accessExpiresAtMs: null,
             };
         });
