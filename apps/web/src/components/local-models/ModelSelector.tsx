@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
+import SelectControl from "@/components/ui/SelectControl";
 
 export default function ModelSelector() {
     const { localModels, translation } = useAppState();
@@ -16,7 +17,7 @@ export default function ModelSelector() {
     return (
         <label class="local-model-selector">
             <span>Local model:</span>
-            <select
+            <SelectControl
                 aria-label="Local model"
                 disabled={
                     translation.busy() || state.loading || state.discovering || !options().length
@@ -39,7 +40,7 @@ export default function ModelSelector() {
                         </option>
                     )}
                 </For>
-            </select>
+            </SelectControl>
         </label>
     );
 }

@@ -1857,11 +1857,10 @@
         gap: 12px;
         min-width: 0;
     }
-    .local-model-selector > span {
+    .local-model-selector > span:first-child {
         flex-shrink: 0;
     }
-    .local-model-selector select {
-        min-width: 0;
+    .local-model-selector .select-control {
         flex: 1;
     }
     .local-model-actions {
@@ -1904,8 +1903,7 @@
         gap: 8px;
     }
     .local-model-settings input,
-    .local-model-settings select,
-    .local-model-selector select,
+    .select-control > select,
     .search-input {
         width: 100%;
         max-width: 100%;
@@ -1917,8 +1915,37 @@
         background: var(--site-surface);
         font: inherit;
     }
-    .local-model-settings input:focus-visible,
-    .local-model-settings select:focus-visible,
+    .select-control {
+        position: relative;
+        display: grid;
+        min-width: 0;
+    }
+    .select-control::after {
+        content: "";
+        position: absolute;
+        inset-block-start: 50%;
+        inset-inline-end: 15px;
+        width: 6px;
+        height: 6px;
+        border: solid var(--muted);
+        border-width: 0 1.5px 1.5px 0;
+        transform: translateY(-75%) rotate(45deg);
+        pointer-events: none;
+    }
+    .select-control > select {
+        appearance: none;
+        padding-inline-end: 36px;
+        text-overflow: ellipsis;
+    }
+    @media (forced-colors: active) {
+        .select-control::after {
+            content: none;
+        }
+        .select-control > select {
+            appearance: auto;
+            padding-inline-end: 12px;
+        }
+    }
     .language-dialog .search-input:focus-visible {
         outline-offset: 0;
     }
@@ -1975,7 +2002,9 @@
     .model-dropdown-panel .local-model-details {
         display: grid;
         grid-template-rows: 0fr;
-        /* Keep the bottom gutter inside the animated clipping box. */
+        /* Include the side gutters in the clip so focus outlines stay visible. */
+        margin-inline: calc(-1 * var(--model-panel-padding));
+        padding-inline: var(--model-panel-padding);
         min-height: var(--model-panel-padding);
         overflow: hidden;
         opacity: 0;

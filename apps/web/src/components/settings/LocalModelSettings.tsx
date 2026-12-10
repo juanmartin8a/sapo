@@ -2,6 +2,7 @@ import { createUniqueId, For, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
 import { SERVER_PRESETS } from "@sapo/browser-ai/config";
 import ModelSelector from "@/components/local-models/ModelSelector";
+import SelectControl from "@/components/ui/SelectControl";
 
 export default function LocalModelSettings() {
     const { localModels, translation, preferencesReady } = useAppState();
@@ -20,7 +21,7 @@ export default function LocalModelSettings() {
                 <legend class="sr-only">Local model configuration</legend>
                 <label class="settings-row local-setting-field">
                     <span>Run models</span>
-                    <select
+                    <SelectControl
                         aria-label="Run models"
                         value={state.source}
                         onChange={(event) =>
@@ -32,7 +33,7 @@ export default function LocalModelSettings() {
                     >
                         <option value="server">Local server</option>
                         <option value="browser">In this browser</option>
-                    </select>
+                    </SelectControl>
                 </label>
                 <Show
                     when={state.source === "server"}
@@ -60,7 +61,7 @@ export default function LocalModelSettings() {
                             </label>
                             <label class="local-setting-field">
                                 <span>Acceleration</span>
-                                <select
+                                <SelectControl
                                     aria-label="Acceleration"
                                     value={state.acceleration}
                                     disabled={state.loading}
@@ -75,7 +76,7 @@ export default function LocalModelSettings() {
                                 >
                                     <option value="auto">Automatic (WebGPU when available)</option>
                                     <option value="cpu">CPU</option>
-                                </select>
+                                </SelectControl>
                             </label>
                             <ModelSelector />
                             <div class="local-model-actions">
@@ -142,7 +143,7 @@ export default function LocalModelSettings() {
                     <div class="local-settings-fields">
                         <label class="local-setting-field">
                             <span>Server</span>
-                            <select
+                            <SelectControl
                                 aria-label="Server"
                                 value={state.preset}
                                 onChange={(event) => {
@@ -158,7 +159,7 @@ export default function LocalModelSettings() {
                                 <For each={SERVER_PRESETS}>
                                     {(preset) => <option value={preset.id}>{preset.name}</option>}
                                 </For>
-                            </select>
+                            </SelectControl>
                         </label>
                         <label class="local-setting-field">
                             <span>API base URL</span>
