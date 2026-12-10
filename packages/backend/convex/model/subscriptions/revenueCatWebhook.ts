@@ -1,230 +1,219 @@
-import { components, internal } from "../../_generated/api";
+import { internal } from "../../_generated/api";
 import type { ActionCtx } from "../../_generated/server";
-import { isAllowedCorsRequest } from "../http/cors";
-import { handleCorsOptionsRequest } from "../http/responses";
-import { readBoundedJsonRequestBody } from "../http/requestBody";
-import { POST_OPTIONS_METHODS } from "../../constants/http";
-import { formatErrorMessage } from "../errors";
-
+import { readBoundedRequestText } from "../http/requestBody";
+import { isRecord, parseString, timingSafeEqual } from "../valueParsing";
 import {
-    buildRevenueCatWebhookEventForIngestion,
-    resolveRevenueCatWebhookTargetUserIds,
-    shouldPersistRevenueCatWebhookRawPayload,
-    shouldSkipRevenueCatWebhookIngestion,
-} from "./revenueCatWebhookIngestion";
-import {
-    getRevenueCatWebhookCancelReasonFromRawPayload,
-    normalizeRevenueCatWebhookEvent,
-    safeJsonStringify,
-    type NormalizedRevenueCatWebhookEvent,
-} from "./revenueCatWebhookPayload";
-import {
-    getRevenueCatWebhookEnvironmentDisposition,
-    getRevenueCatWebhookResponseHeaders,
-    isAuthorizedRevenueCatWebhookRequest,
-    jsonRevenueCatWebhookResponse,
-} from "./revenueCatWebhookHttp";
-import { isRevenueCatEnvironmentAllowedForUser } from "./revenueCatEnvironment";
-import type { UserDeletionQueueStatus } from "./userDeletionQueue";
+    isRevenueCatEnvironmentAllowedForUser,
+    parseRevenueCatEnvironment,
+    type RevenueCatEnvironment,
+} from "./config";
 
-const MAX_REVENUECAT_WEBHOOK_REQUEST_BODY_BYTES = 256 * 1024;
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+const HMAC_REPLAY_TOLERANCE_SECONDS = 5 * 60;
+const ANONYMOUS_RC_PREFIX = "$RCAnonymousID:";
 
-async function resolveEligibleRevenueCatWebhookUserIds(
-    ctx: ActionCtx,
-    normalizedEvent: NormalizedRevenueCatWebhookEvent
-) {
-    const candidateUserIds = resolveRevenueCatWebhookTargetUserIds(normalizedEvent);
+type ParsedRevenueCatWebhook = {
+    event_id: string;
+    event_type: string;
+    environment: RevenueCatEnvironment;
+    target_user_ids: string[];
+};
 
-    if (candidateUserIds.length === 0) {
-        return {
-            candidate_user_ids: candidateUserIds,
-            eligible_user_ids: [] as string[],
-        };
+function normalizeBearerToken(value: string): string {
+    return value.trim().replace(/^Bearer\s+/i, "").trim();
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function verifyRevenueCatHmacSignature(
+    signatureHeader: string,
+    rawBody: string,
+    secret: string,
+    nowSeconds = Math.floor(Date.now() / 1000)
+): Promise<boolean> {
+    const parts = signatureHeader.split(",").map((part) => part.trim());
+    let timestamp: string | null = null;
+    let signatureHex: string | null = null;
+
+    for (const part of parts) {
+        if (part.startsWith("t=")) {
+            timestamp = part.slice(2).trim();
+        } else if (part.startsWith("v1=")) {
+            signatureHex = part.slice(3).trim().toLowerCase();
+        }
     }
 
-    const eligibleUserIds = (
-        await Promise.all(
-            candidateUserIds.map(async (userId) => {
-                if (!isRevenueCatEnvironmentAllowedForUser(normalizedEvent.environment, userId)) {
-                    return null;
-                }
-                const [user, deletionState] = await Promise.all([
-                    (ctx as any).runQuery(components.betterAuth.adapter.findOne, {
-                        model: "user",
-                        where: [{ field: "_id", value: userId }],
-                    }) as Promise<{ _id: string } | null>,
-                    (ctx as any).runQuery(
-                        (components.subscriptions.webhook as Record<string, unknown>)
-                            .getUserDeletionOperationState,
-                        {
-                            user_id: userId,
-                        }
-                    ) as Promise<{
-                        in_progress: boolean;
-                        status?: UserDeletionQueueStatus;
-                        blocks_processing?: boolean;
-                        blocks_revenuecat_reconciliation?: boolean;
-                    }>,
-                ]);
+    if (
+        !timestamp ||
+        !/^\d+$/.test(timestamp) ||
+        !signatureHex ||
+        !/^[0-9a-f]{64}$/.test(signatureHex)
+    ) {
+        return false;
+    }
 
-                if (!user || deletionState.blocks_revenuecat_reconciliation === true) {
-                    return null;
-                }
+    const parsedTimestamp = Number(timestamp);
+    if (Math.abs(nowSeconds - parsedTimestamp) > HMAC_REPLAY_TOLERANCE_SECONDS) {
+        return false;
+    }
 
-                return userId;
-            })
-        )
-    ).filter((userId): userId is string => typeof userId === "string");
+    const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+    );
+    const mac = await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${timestamp}.${rawBody}`)
+    );
+    return timingSafeEqual(signatureHex, bytesToHex(new Uint8Array(mac)));
+}
+
+export async function isAuthorizedRevenueCatWebhook(
+    request: Request,
+    rawBody: string
+): Promise<boolean> {
+    const expectedBearer = parseString(process.env.REVENUECAT_WEBHOOK_AUTH_SECRET);
+    const expectedHmac = parseString(process.env.REVENUECAT_WEBHOOK_SIGNING_SECRET);
+
+    if (!expectedBearer && !expectedHmac) {
+        return false;
+    }
+
+    if (expectedBearer) {
+        const authHeader = parseString(request.headers.get("authorization"));
+        if (
+            !authHeader ||
+            !timingSafeEqual(normalizeBearerToken(authHeader), normalizeBearerToken(expectedBearer))
+        ) {
+            return false;
+        }
+    }
+
+    if (expectedHmac) {
+        const signatureHeader = parseString(
+            request.headers.get("x-revenuecat-webhook-signature")
+        );
+        if (!signatureHeader) {
+            return false;
+        }
+        const hmacOk = await verifyRevenueCatHmacSignature(signatureHeader, rawBody, expectedHmac);
+        if (!hmacOk) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function collectNonAnonymousUserIds(event: Record<string, unknown>): string[] {
+    const ids = new Set<string>();
+    const addCandidate = (value: unknown) => {
+        const id = parseString(value);
+        if (id && !id.startsWith(ANONYMOUS_RC_PREFIX)) {
+            ids.add(id);
+        }
+    };
+
+    addCandidate(event.app_user_id);
+    addCandidate(event.original_app_user_id);
+
+    for (const field of ["aliases", "transferred_from", "transferred_to"] as const) {
+        const list = event[field];
+        if (Array.isArray(list)) {
+            for (const entry of list) {
+                addCandidate(entry);
+            }
+        }
+    }
+
+    return Array.from(ids);
+}
+
+export function parseRevenueCatWebhookPayload(rawPayload: unknown): ParsedRevenueCatWebhook | null {
+    if (!isRecord(rawPayload) || !isRecord(rawPayload.event)) {
+        return null;
+    }
+
+    const event = rawPayload.event;
+    const eventId = parseString(event.id);
+    const eventType = parseString(event.type)?.toUpperCase();
+    const environment = parseRevenueCatEnvironment(event.environment);
+
+    if (!eventId || !eventType || !environment) {
+        return null;
+    }
 
     return {
-        candidate_user_ids: candidateUserIds,
-        eligible_user_ids: eligibleUserIds,
+        event_id: eventId,
+        event_type: eventType,
+        environment,
+        target_user_ids: collectNonAnonymousUserIds(event),
     };
 }
 
-export async function handleRevenueCatWebhookOptionsRequest(
-    _ctx: ActionCtx,
+export async function handleRevenueCatWebhook(
+    ctx: ActionCtx,
     request: Request
-) {
-    return handleCorsOptionsRequest(request, getRevenueCatWebhookResponseHeaders);
-}
+): Promise<Response> {
+    const bodyResult = await readBoundedRequestText(request, MAX_WEBHOOK_BODY_BYTES);
+    if (!bodyResult.ok) {
+        return new Response(
+            JSON.stringify({ error: bodyResult.status === 413 ? "payload_too_large" : "invalid_body" }),
+            { status: bodyResult.status, headers: { "Content-Type": "application/json" } }
+        );
+    }
 
-export async function handleRevenueCatWebhookRequest(ctx: ActionCtx, request: Request) {
-    if (!isAllowedCorsRequest(request)) {
-        return jsonRevenueCatWebhookResponse(request, 403, {
-            ok: false,
-            error: "Forbidden origin",
+    if (!(await isAuthorizedRevenueCatWebhook(request, bodyResult.text))) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
         });
     }
 
-    if (request.method !== "POST") {
-        return jsonRevenueCatWebhookResponse(request, 405, {
-            ok: false,
-            error: "Method not allowed",
-        }, {
-            Allow: POST_OPTIONS_METHODS,
+    let rawJson: unknown;
+    try {
+        rawJson = JSON.parse(bodyResult.text);
+    } catch {
+        return new Response(JSON.stringify({ error: "invalid_json" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
         });
     }
 
-    if (!isAuthorizedRevenueCatWebhookRequest(request)) {
-        return jsonRevenueCatWebhookResponse(request, 401, {
-            ok: false,
-            error: "Unauthorized webhook",
+    const parsed = parseRevenueCatWebhookPayload(rawJson);
+    if (!parsed) {
+        return new Response(JSON.stringify({ error: "invalid_webhook_payload" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
         });
     }
 
-    let payload: unknown;
-    const payloadResult = await readBoundedJsonRequestBody<unknown>(request, {
-        maxBytes: MAX_REVENUECAT_WEBHOOK_REQUEST_BODY_BYTES,
+    const allowedUserIds = parsed.target_user_ids.filter((userId) =>
+        isRevenueCatEnvironmentAllowedForUser(parsed.environment, userId)
+    );
+
+    if (allowedUserIds.length === 0) {
+        return new Response(JSON.stringify({ ok: true, status: "ignored" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+        });
+    }
+
+    const ingested = await ctx.runMutation(internal.subscriptions.ingestAndEnqueueWebhookEvent, {
+        event_id: parsed.event_id,
+        event_type: parsed.event_type,
+        environment: parsed.environment,
+        target_user_ids: allowedUserIds,
     });
 
-    if (!payloadResult.ok) {
-        return jsonRevenueCatWebhookResponse(request, payloadResult.status, {
-            ok: false,
-            error:
-                payloadResult.status === 413
-                    ? "Request body too large"
-                    : "Invalid JSON payload",
-        });
-    }
-
-    payload = payloadResult.body;
-
-    const receivedAtMs = Date.now();
-    const normalizedEvent = normalizeRevenueCatWebhookEvent(payload, receivedAtMs);
-
-    if (!normalizedEvent) {
-        return jsonRevenueCatWebhookResponse(request, 400, {
-            ok: false,
-            error: "Invalid RevenueCat event payload",
-        });
-    }
-
-    const environmentDisposition = getRevenueCatWebhookEnvironmentDisposition(
-        normalizedEvent.environment,
-        process.env.REVENUECAT_WEBHOOK_ENVIRONMENT
-    );
-
-    if (environmentDisposition === "invalid_configuration") {
-        console.error("RevenueCat webhook environment is not configured correctly");
-        return jsonRevenueCatWebhookResponse(request, 500, {
-            ok: false,
-            error: "RevenueCat webhook environment is not configured",
-        });
-    }
-
-    if (environmentDisposition === "invalid_event_environment") {
-        return jsonRevenueCatWebhookResponse(request, 400, {
-            ok: false,
-            error: "Invalid RevenueCat event environment",
-        });
-    }
-
-    if (environmentDisposition === "mismatch" &&
-        !resolveRevenueCatWebhookTargetUserIds(normalizedEvent).some((userId) =>
-            isRevenueCatEnvironmentAllowedForUser(normalizedEvent.environment, userId)
-        )
-    ) {
-        console.info("RevenueCat webhook skipped for mismatched environment");
-        return jsonRevenueCatWebhookResponse(request, 200, {
-            ok: true,
-            skipped: true,
-        });
-    }
-
-    const eligibleUserIdsResult = await resolveEligibleRevenueCatWebhookUserIds(ctx, normalizedEvent);
-
-    if (shouldSkipRevenueCatWebhookIngestion(eligibleUserIdsResult)) {
-        console.info(
-            JSON.stringify({
-                event: "revenuecat_webhook_skipped_for_ineligible_users",
-                event_id: normalizedEvent.event_id,
-                candidate_user_ids: eligibleUserIdsResult.candidate_user_ids,
-            })
-        );
-
-        return jsonRevenueCatWebhookResponse(request, 200, {
-            ok: true,
-            skipped: true,
-        });
-    }
-
-    const eventForIngestion = buildRevenueCatWebhookEventForIngestion(
-        normalizedEvent,
-        eligibleUserIdsResult.eligible_user_ids
-    );
-    const serializedPayload = safeJsonStringify(payload) ?? undefined;
-    const cancelReason = getRevenueCatWebhookCancelReasonFromRawPayload(serializedPayload);
-    const rawPayload = shouldPersistRevenueCatWebhookRawPayload(eligibleUserIdsResult)
-        ? serializedPayload
-        : cancelReason
-          ? safeJsonStringify({ event: { cancel_reason: cancelReason } }) ?? undefined
-          : undefined;
-    const ingestionArgs = {
-        normalized_event: eventForIngestion,
-        received_at_ms: receivedAtMs,
-        ...(typeof rawPayload === "string" ? { raw_payload: rawPayload } : {}),
-    };
-
-    const ingestionEventDocId = (
-        await ctx.runMutation(components.subscriptions.webhook.ingestRevenueCatEvent, ingestionArgs)
-    ).event_doc_id;
-
-    try {
-        await ctx.scheduler.runAfter(0, internal.subscriptionsWorkers.processRevenueCatWebhookEvent, {
-            event_doc_id: ingestionEventDocId,
-        });
-    } catch (error) {
-        console.warn(
-            JSON.stringify({
-                event: "revenuecat_webhook_schedule_failed",
-                event_id: normalizedEvent.event_id,
-                error: formatErrorMessage(error),
-            })
-        );
-    }
-
-    return jsonRevenueCatWebhookResponse(request, 200, {
-        ok: true,
+    return new Response(JSON.stringify({ ok: true, status: ingested.status }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
     });
 }

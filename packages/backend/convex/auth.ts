@@ -1,16 +1,24 @@
+import { v } from "convex/values";
 import { internalAction, query } from "./_generated/server";
 import {
     getCurrentUser as getCurrentUserHandler,
     provisionDemoUser as provisionDemoUserHandler,
-} from "./model/auth";
+} from "./model/auth/auth";
 
 export const getCurrentUser = query({
     args: {},
+    returns: v.union(
+        v.null(),
+        v.object({
+            _id: v.string(),
+            email: v.string(),
+        })
+    ),
     handler: getCurrentUserHandler,
 });
 
-// Operator-only setup: no public sign-up or password endpoint is enabled.
 export const provisionDemoUser = internalAction({
     args: {},
+    returns: v.object({ userId: v.string() }),
     handler: provisionDemoUserHandler,
 });

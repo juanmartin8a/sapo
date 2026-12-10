@@ -7,7 +7,7 @@ import { createTestServer } from "../helpers/vite.ts";
 const runtime = {
     createMemo,
     createStore,
-    runTranslationStream: (async () => ({ type: "completed" })) as typeof runTranslationStream,
+    runTranslationStream: (async () => ({ type: "stopped" })) as typeof runTranslationStream,
     getSession: async () => ({ data: { user: { id: "account" } } }),
 };
 Object.assign(globalThis, { __sapoTranslationTest: runtime });
@@ -79,7 +79,7 @@ test("translation state is isolated and preserves combined output and Unicode co
         });
         callbacks.onToken({ type: "translation_preview", value: "Hello" });
         callbacks.onToken({ type: "word", output: "Jelou" });
-        return { type: "completed" };
+        return { type: "stopped" };
     };
     await first.sendMessage("account");
     flush();
@@ -105,7 +105,7 @@ test("clearing an in-flight request cancels it and ignores its late output and c
         await new Promise<void>((resolve) => {
             finish = resolve;
         });
-        return { type: "completed" };
+        return { type: "stopped" };
     };
     translation.setInput("Private input");
     flush();
@@ -217,7 +217,7 @@ test("local translation requires no account and repeat identity includes the mod
     let cloudCalls = 0;
     runtime.runTranslationStream = async () => {
         cloudCalls++;
-        return { type: "completed" };
+        return { type: "stopped" };
     };
     const translation = createRoot((dispose) => {
         after(dispose);
@@ -278,7 +278,7 @@ test("online respelling still requires sign-in and uses the online stream", asyn
         onlineCalls++;
         assert.equal(args.operation, "respell");
         callbacks.onToken({ type: "word", output: "Jelou" });
-        return { type: "completed" };
+        return { type: "stopped" };
     };
     const translation = createRoot((dispose) => {
         after(dispose);

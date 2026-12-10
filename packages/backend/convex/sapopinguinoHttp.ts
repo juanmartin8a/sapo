@@ -1,11 +1,26 @@
 import { httpAction } from "./_generated/server";
 import { authenticatedHttpAction } from "./lib/httpAuth";
 import {
-    handleSapopinguinoOptionsRequest,
-    handleSapopinguinoRequest,
-    responseHeaders,
+    handleSapopinguinoRespell,
+    handleSapopinguinoRespellOptions,
+    respellResponseHeaders,
 } from "./model/sapopinguino/respellHttp";
+import {
+    handleSapopinguinoTranslate,
+    handleSapopinguinoTranslateOptions,
+    translateResponseHeaders,
+} from "./model/sapopinguino/translateHttp";
 
-export const sapopinguinoOptions = httpAction(handleSapopinguinoOptionsRequest);
+export const sapopinguino = authenticatedHttpAction(
+    handleSapopinguinoRespell,
+    respellResponseHeaders
+);
 
-export const sapopinguino = authenticatedHttpAction(handleSapopinguinoRequest, responseHeaders);
+export const sapopinguinoOptions = httpAction(handleSapopinguinoRespellOptions);
+
+export const sapopinguinoTranslate = authenticatedHttpAction(
+    handleSapopinguinoTranslate,
+    translateResponseHeaders
+);
+
+export const sapopinguinoTranslateOptions = httpAction(handleSapopinguinoTranslateOptions);

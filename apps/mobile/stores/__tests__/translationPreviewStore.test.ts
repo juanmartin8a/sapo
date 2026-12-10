@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import useTranslationStore from "../translationStore";
 import useTransformationOperationStore from "../transformationOperationStore";
 import useLanguageSelectionStore from "../languageSelectionStore";
@@ -22,7 +21,7 @@ beforeEach(() => {
     useLanguageSelectionStore.setState({ selectedIndex0: 0, selectedIndex1: 6, respellLanguage: "Source" });
     mockStream.mockImplementation((_args, handlers) => {
         callbacks = handlers;
-        return new Promise(resolve => { finish = () => resolve({ type: "completed" }); });
+        return new Promise(resolve => { finish = () => resolve({ type: "stopped" }); });
     });
 });
 afterEach(() => {
@@ -100,22 +99,6 @@ it.each([
     expect(useTranslationStore.getState().streamError).toEqual({
         message: `Couldn’t start ${label} because your account doesn’t have active Polyglot access.`
             + (operation === "translate" ? " You can translate locally for free with a downloaded model." : ""),
-        subscriptionRequired: true,
-    });
-});
-
-it("recognizes a subscription denial from a stream result without an error code", async () => {
-    const legacyResponse = {
-        type: "http-error",
-        status: 403,
-        message: SUBSCRIPTION_REQUIRED_MESSAGE,
-    } as Awaited<ReturnType<typeof runTranslationStream>>;
-    mockStream.mockResolvedValueOnce(legacyResponse);
-
-    await useTranslationStore.getState().sendMessage("Hello");
-
-    expect(useTranslationStore.getState().streamError).toEqual({
-        message: "Couldn’t start online translate & respell because your account doesn’t have active Polyglot access.",
         subscriptionRequired: true,
     });
 });

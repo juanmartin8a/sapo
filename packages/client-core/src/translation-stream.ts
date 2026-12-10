@@ -44,7 +44,6 @@ export type TranslationStreamCallbacks = {
 type TranslationStreamTimeoutReason = "response" | "idle" | "total";
 
 type TranslationStreamResult =
-    | { type: "completed" }
     | { type: "stopped" }
     | { type: "inactive" }
     | { type: "cancelled" }

@@ -20,6 +20,7 @@ export function jsonResponse(
     extraHeaders?: Record<string, string>
 ) {
     const headers = getResponseHeaders(request);
+    headers.set("Content-Type", "application/json; charset=utf-8");
 
     for (const [header, value] of Object.entries(extraHeaders ?? {})) {
         headers.set(header, value);

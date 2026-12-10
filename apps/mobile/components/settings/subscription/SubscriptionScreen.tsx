@@ -23,6 +23,8 @@ import {
 import {
     getStoreAccountLabel,
     getSubscriptionLinkedElsewhereMessage,
+    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
+    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE,
     SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
     SUBSCRIPTION_PLAN_DISPLAY_NAMES,
     SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
@@ -36,6 +38,7 @@ import {
 } from "@/lib/revenuecat";
 import {
     isSubscriptionReconciliationAuthMismatch,
+    isSubscriptionReconciliationDeletionInProgress,
     isPendingSubscriptionReconciliation,
     reconcileObservedSubscriptionState,
     type SubscriptionReconciliationStatus,
@@ -240,6 +243,16 @@ export default function SubscriptionScreen() {
                 }
             }
 
+            if (isSubscriptionReconciliationDeletionInProgress(prePurchaseError)) {
+                setLinkedElsewhereUser(null);
+                triggerWarningHaptic();
+                Alert.alert(
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
+                );
+                return;
+            }
+
             if (isSubscriptionReconciliationAuthMismatch(prePurchaseError)) {
                 setLinkedElsewhereUser(null);
                 triggerWarningHaptic();
@@ -305,6 +318,16 @@ export default function SubscriptionScreen() {
                 if (__DEV__) {
                     console.warn("Failed to reconcile subscription state after purchase", error);
                 }
+            }
+
+            if (isSubscriptionReconciliationDeletionInProgress(purchaseReconciliationError)) {
+                setLinkedElsewhereUser(null);
+                triggerWarningHaptic();
+                Alert.alert(
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
+                );
+                return;
             }
 
             if (isSubscriptionReconciliationAuthMismatch(purchaseReconciliationError)) {

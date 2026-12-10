@@ -1,21 +1,19 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
-import { authComponent, createAuth } from "./betterAuth/auth";
 import { HTTP_ROUTES } from "./constants/http";
+import { authComponent, createAuth } from "./model/auth/auth";
 import { handleResendWebhook } from "./model/email";
+import {
+    sapopinguino,
+    sapopinguinoOptions,
+    sapopinguinoTranslate,
+    sapopinguinoTranslateOptions,
+} from "./sapopinguinoHttp";
 import {
     subscriptionReconciliation,
     subscriptionReconciliationOptions,
 } from "./subscriptionReconciliation";
-import {
-    sapopinguino,
-    sapopinguinoOptions,
-} from "./sapopinguinoHttp";
-import { sapopinguinoTranslate, sapopinguinoTranslateOptions } from "./sapopinguinoTranslate";
-import {
-    revenueCatWebhook,
-    revenueCatWebhookOptions,
-} from "./subscriptionsWebhook";
+import { revenueCatWebhook } from "./subscriptionsWebhook";
 
 const http = httpRouter();
 
@@ -67,12 +65,6 @@ http.route({
     path: HTTP_ROUTES.REVENUECAT_WEBHOOK,
     method: "POST",
     handler: revenueCatWebhook,
-});
-
-http.route({
-    path: HTTP_ROUTES.REVENUECAT_WEBHOOK,
-    method: "OPTIONS",
-    handler: revenueCatWebhookOptions,
 });
 
 export default http;

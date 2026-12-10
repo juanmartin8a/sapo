@@ -1,16 +1,16 @@
 import { httpAction } from "./_generated/server";
 import { authenticatedHttpAction } from "./lib/httpAuth";
 import {
-    handleSubscriptionReconciliationOptionsRequest,
-    handleSubscriptionReconciliationRequest,
-    responseHeaders,
-} from "./model/http/subscriptionReconciliation";
-
-export const subscriptionReconciliationOptions = httpAction(
-    handleSubscriptionReconciliationOptionsRequest
-);
+    getSubscriptionReconciliationResponseHeaders,
+    handleSubscriptionReconciliation,
+    handleSubscriptionReconciliationOptions,
+} from "./model/subscriptions/reconciliationHttp";
 
 export const subscriptionReconciliation = authenticatedHttpAction(
-    handleSubscriptionReconciliationRequest,
-    responseHeaders
+    handleSubscriptionReconciliation,
+    getSubscriptionReconciliationResponseHeaders
+);
+
+export const subscriptionReconciliationOptions = httpAction(async (_ctx, request) =>
+    handleSubscriptionReconciliationOptions(request)
 );

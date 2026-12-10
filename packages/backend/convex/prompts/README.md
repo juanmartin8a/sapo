@@ -51,9 +51,11 @@ and respelling languages resolved as described below. Translation deltas are als
 forwarded to the client as preview events.
 
 This is one subscription-gated respelling request, measured using the original
-input characters. The existing quota lifecycle charges on the first respelling
-token; translation failures release the reservation without charging. Translation
-output is bounded to 65,536 UTF-16 code units. Each model call retains its existing
+input characters. Quota is charged when cloud output begins streaming (the first
+emitted translation preview delta in combined mode, or the first respelling token
+in direct mode); failures or unsupported source-language detection before any
+output is streamed release the reservation without charging. Translation output
+is bounded to 65,536 UTF-16 code units. Each model call retains its existing
 timeouts and shares request cancellation. Empty keepalive lines preserve the
 respelling stream protocol during the two stages; the app allows 255 seconds for
 the combined request.
@@ -72,6 +74,8 @@ source-selection error. No model-generated terminator is used.
 
 The line protocol adds JSON events `translation_preview` (string `value`),
 `respell_start`, and `source_undetermined`. Preview text is not a respelling token
-and does not trigger mouth animation or quota charging. Existing quota charging
-still occurs on the first respelling token. The final end/error markers remain
-unchanged. Interrupted or invalid translations never start respelling.
+and does not trigger mouth animation, but emitting the first preview delta charges
+the request's quota once. When `detectedSourceLanguage` is `"Unknown"` or
+unsupported, preview emission is suppressed so `source_undetermined` releases the
+reservation uncharged. The final end/error markers remain unchanged. Interrupted
+or invalid translations never start respelling.

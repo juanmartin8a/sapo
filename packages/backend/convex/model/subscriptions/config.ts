@@ -1,54 +1,86 @@
 import { parseString } from "../valueParsing";
 
-function readIntegerOverride(
+export type RevenueCatEnvironment = "PRODUCTION" | "SANDBOX";
+
+const DEFAULT_ON_DEMAND_SYNC_AFTER_MS = 8 * 60 * 60 * 1000;
+const MAX_ON_DEMAND_SYNC_AFTER_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_RECONCILIATION_BATCH_LIMIT = 10;
+const MAX_RECONCILIATION_BATCH_LIMIT = 50;
+
+function parseIntegerEnvOverride(
     name: string,
-    value: string | undefined,
     defaultValue: number,
     min: number,
-    max: number,
-) {
-    if (value === undefined) return defaultValue;
-
-    const parsed = value.trim() === "" ? NaN : Number(value);
-    if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
-        throw new Error(`${name} must be an integer between ${min} and ${max}`);
+    max: number
+): number {
+    const raw = parseString(process.env[name]);
+    if (!raw) {
+        return defaultValue;
     }
+
+    if (!/^\d+$/.test(raw)) {
+        throw new Error(`Invalid ${name}: expected an integer between ${min} and ${max}`);
+    }
+
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+        throw new Error(`Invalid ${name}: expected an integer between ${min} and ${max}`);
+    }
+
     return parsed;
 }
 
-export function getRevenueCatProjectId() {
-    return parseString(process.env.REVENUECAT_PROJECT_ID) ?? "";
-}
-
-export function getPolyglotEntitlementId() {
-    return parseString(process.env.REVENUECAT_POLYGLOT_ENTITLEMENT_ID) ?? "";
-}
-
-// Cache freshness, not a scheduled refresh. Zero always requests a fresh state;
-// access expiration is checked separately. Cap at one day to bound staleness.
-export function getOnDemandSubscriptionRefreshIntervalMs() {
-    return readIntegerOverride(
+export function getRevenueCatOnDemandSyncAfterMs(): number {
+    return parseIntegerEnvOverride(
         "REVENUECAT_ON_DEMAND_SYNC_AFTER_MS",
-        process.env.REVENUECAT_ON_DEMAND_SYNC_AFTER_MS,
-        8 * 60 * 60 * 1000,
+        DEFAULT_ON_DEMAND_SYNC_AFTER_MS,
         0,
-        24 * 60 * 60 * 1000,
+        MAX_ON_DEMAND_SYNC_AFTER_MS
     );
 }
 
-// Throughput controls; these do not change the five-minute cron schedules.
-export function getRetryBatchLimit() {
-    return readIntegerOverride(
-        "REVENUECAT_WEBHOOK_RETRY_BATCH_LIMIT",
-        process.env.REVENUECAT_WEBHOOK_RETRY_BATCH_LIMIT,
-        20, 1, 100,
-    );
-}
-
-export function getReconciliationBatchLimit() {
-    return readIntegerOverride(
+export function getRevenueCatReconciliationBatchLimit(): number {
+    return parseIntegerEnvOverride(
         "REVENUECAT_RECONCILIATION_BATCH_LIMIT",
-        process.env.REVENUECAT_RECONCILIATION_BATCH_LIMIT,
-        10, 1, 50,
+        DEFAULT_RECONCILIATION_BATCH_LIMIT,
+        1,
+        MAX_RECONCILIATION_BATCH_LIMIT
     );
+}
+
+function getConfiguredRevenueCatEnvironment(): RevenueCatEnvironment {
+    const raw = parseString(process.env.REVENUECAT_WEBHOOK_ENVIRONMENT)?.toUpperCase();
+    if (raw === "PRODUCTION" || raw === "SANDBOX") {
+        return raw;
+    }
+
+    throw new Error(
+        'Missing or invalid REVENUECAT_WEBHOOK_ENVIRONMENT: expected "PRODUCTION" or "SANDBOX"'
+    );
+}
+
+export function parseRevenueCatEnvironment(value: unknown): RevenueCatEnvironment | null {
+    const raw = parseString(value)?.toUpperCase();
+    if (raw === "PRODUCTION" || raw === "SANDBOX") {
+        return raw;
+    }
+    return null;
+}
+
+export function isRevenueCatEnvironmentAllowedForUser(
+    environment: RevenueCatEnvironment,
+    userId: string
+): boolean {
+    const configured = getConfiguredRevenueCatEnvironment();
+
+    if (configured === "SANDBOX") {
+        return environment === "SANDBOX";
+    }
+
+    if (environment === "PRODUCTION") {
+        return true;
+    }
+
+    const demoUserId = parseString(process.env.DEMO_ACCESS_USER_ID);
+    return Boolean(demoUserId) && userId === demoUserId;
 }

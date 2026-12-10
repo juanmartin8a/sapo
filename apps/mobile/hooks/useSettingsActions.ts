@@ -7,6 +7,8 @@ import { APP_ROUTES } from "@/constants/routes";
 import {
     getStoreAccountLabel,
     getSubscriptionLinkedElsewhereMessage,
+    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
+    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE,
     SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
     SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
 } from "@/constants/subscription";
@@ -27,6 +29,7 @@ import {
 } from "@/lib/revenuecat";
 import {
     isSubscriptionReconciliationAuthMismatch,
+    isSubscriptionReconciliationDeletionInProgress,
     isPendingSubscriptionReconciliation,
     reconcileObservedSubscriptionState,
 } from "@/lib/subscription-reconciliation";
@@ -154,6 +157,15 @@ export default function useSettingsActions() {
                 if (__DEV__) {
                     console.warn("Failed to reconcile subscription state after restore", error);
                 }
+            }
+
+            if (isSubscriptionReconciliationDeletionInProgress(reconciliationError)) {
+                triggerWarningHaptic();
+                Alert.alert(
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
+                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
+                );
+                return;
             }
 
             if (isSubscriptionReconciliationAuthMismatch(reconciliationError)) {
