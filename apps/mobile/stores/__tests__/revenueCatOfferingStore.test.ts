@@ -8,9 +8,7 @@ jest.mock("@/lib/revenuecat", () => ({
     getRevenueCatSubscriptionOffering: jest.fn(),
 }));
 
-const mockGetRevenueCatSubscriptionOffering = jest.mocked(
-    getRevenueCatSubscriptionOffering
-);
+const mockGetRevenueCatSubscriptionOffering = jest.mocked(getRevenueCatSubscriptionOffering);
 const subscriptionPackage = {
     identifier: "$rc_monthly",
     product: { identifier: "polyglot_monthly" },
@@ -63,12 +61,12 @@ describe("RevenueCat offering store", () => {
         store.setLinkedElsewhereUser("user-a");
         store.setLinkedElsewhereUser(null);
         expect(useRevenueCatOfferingStore.getState().identitySyncRequestId).toBe(
-            identitySyncRequestId
+            identitySyncRequestId,
         );
 
         store.requestIdentitySync();
         expect(useRevenueCatOfferingStore.getState().identitySyncRequestId).toBe(
-            identitySyncRequestId + 1
+            identitySyncRequestId + 1,
         );
     });
 
@@ -81,12 +79,14 @@ describe("RevenueCat offering store", () => {
 
         let finishRefresh: (() => void) | undefined;
         mockGetRevenueCatSubscriptionOffering.mockImplementation(
-            () => new Promise((resolve) => {
-                finishRefresh = () => resolve({
-                    subscriptionPackage,
-                    subscriptionProduct: null,
-                });
-            })
+            () =>
+                new Promise((resolve) => {
+                    finishRefresh = () =>
+                        resolve({
+                            subscriptionPackage,
+                            subscriptionProduct: null,
+                        });
+                }),
         );
 
         const refresh = useRevenueCatOfferingStore.getState().loadForUser("user-a");
@@ -109,12 +109,14 @@ describe("RevenueCat offering store", () => {
 
         let finishLoad: (() => void) | undefined;
         mockGetRevenueCatSubscriptionOffering.mockImplementation(
-            () => new Promise((resolve) => {
-                finishLoad = () => resolve({
-                    subscriptionPackage: null,
-                    subscriptionProduct: null,
-                });
-            })
+            () =>
+                new Promise((resolve) => {
+                    finishLoad = () =>
+                        resolve({
+                            subscriptionPackage: null,
+                            subscriptionProduct: null,
+                        });
+                }),
         );
 
         const load = useRevenueCatOfferingStore.getState().loadForUser("user-b");

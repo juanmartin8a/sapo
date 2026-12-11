@@ -38,17 +38,13 @@ export default function SettingsAccountSection({
                 icon="restore"
                 loading={isRestoringPurchases}
                 disabled={isRestorePurchasesDisabled}
-                onPress={() => {
-                    void onRestorePurchases();
-                }}
+                onPress={onRestorePurchases}
             />
             <SettingsRow
                 label="Manage subscription"
                 icon="manage"
                 disabled={isManageSubscriptionDisabled}
-                onPress={() => {
-                    void onManageSubscription();
-                }}
+                onPress={onManageSubscription}
             />
             <SettingsRow
                 label={SETTINGS_ROUTES.DATA_CONTROLS.title}

@@ -1,11 +1,12 @@
 import { useCallback } from "react";
-import { Stack, useRouter } from "expo-router";
 import { Platform } from "react-native";
+import { Stack, useRouter } from "expo-router";
 
 import { APP_ROUTES, SETTINGS_ROUTES } from "@/constants/routes";
 import { useAppTheme } from "@/providers/AppThemeProvider";
 
 const isIOS = Platform.OS === "ios";
+const emptyHeaderRight = () => null;
 
 export default function SettingsModalLayout() {
     const { scheme, settingsColors } = useAppTheme();
@@ -15,6 +16,17 @@ export default function SettingsModalLayout() {
         router.dismissTo(APP_ROUTES.HOME);
     }, [router]);
 
+    const closeToolbar = isIOS ? (
+        <Stack.Toolbar placement="right">
+            <Stack.Toolbar.Button
+                accessibilityLabel="Close"
+                icon="xmark"
+                onPress={handleDismiss}
+                tintColor={settingsColors.primaryText}
+            />
+        </Stack.Toolbar>
+    ) : null;
+
     return (
         <Stack
             screenOptions={{
@@ -23,34 +35,23 @@ export default function SettingsModalLayout() {
                 headerShadowVisible: isIOS,
                 headerLargeTitleShadowVisible: false,
                 headerStyle: { backgroundColor: "transparent" },
-                headerTintColor: scheme === 'dark' ? settingsColors.primaryText : undefined,
+                headerTintColor: scheme === "dark" ? settingsColors.primaryText : undefined,
                 headerLargeStyle: { backgroundColor: "transparent" },
                 contentStyle: { backgroundColor: settingsColors.screenBackground },
             }}
         >
             <Stack.Screen
                 name={SETTINGS_ROUTES.ROOT.name}
-                options={{
-                    title: SETTINGS_ROUTES.ROOT.title,
-                }}
+                options={{ title: SETTINGS_ROUTES.ROOT.title }}
             >
-                {isIOS && (
-                    <Stack.Toolbar placement="right">
-                        <Stack.Toolbar.Button
-                            accessibilityLabel="Close"
-                            icon="xmark"
-                            onPress={handleDismiss}
-                            tintColor={settingsColors.primaryText}
-                        />
-                    </Stack.Toolbar>
-                )}
+                {closeToolbar}
             </Stack.Screen>
             <Stack.Screen
                 name={SETTINGS_ROUTES.DATA_CONTROLS.name}
                 options={{
                     title: SETTINGS_ROUTES.DATA_CONTROLS.title,
                     headerBackButtonDisplayMode: "minimal",
-                    headerRight: () => null,
+                    headerRight: emptyHeaderRight,
                 }}
             />
             <Stack.Screen
@@ -58,7 +59,7 @@ export default function SettingsModalLayout() {
                 options={{
                     title: SETTINGS_ROUTES.LOCAL_MODELS.title,
                     headerBackButtonDisplayMode: "minimal",
-                    headerRight: () => null,
+                    headerRight: emptyHeaderRight,
                 }}
             />
             <Stack.Screen
@@ -68,16 +69,7 @@ export default function SettingsModalLayout() {
                     headerBackButtonDisplayMode: "minimal",
                 }}
             >
-                {isIOS && (
-                    <Stack.Toolbar placement="right">
-                        <Stack.Toolbar.Button
-                            accessibilityLabel="Close"
-                            icon="xmark"
-                            onPress={handleDismiss}
-                            tintColor={settingsColors.primaryText}
-                        />
-                    </Stack.Toolbar>
-                )}
+                {closeToolbar}
             </Stack.Screen>
         </Stack>
     );

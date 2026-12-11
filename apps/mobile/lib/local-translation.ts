@@ -1,28 +1,32 @@
-import { ABORT_ERROR_NAME } from "@/constants/errors";
+import { ABORT_ERROR_NAME } from "@sapo/client-core/constants/errors";
 import { LOCAL_TRANSLATIONS_MOBILE_ONLY_ERROR } from "@/constants/localModels";
 import type { LocalTranslationModelId } from "@/types/localModels";
 import type { LocalTranslationArgs, LocalTranslationOptions } from "@/types/localTranslation";
 
-export const isLocalTranslationAbortError = (error: unknown) => {
+export function isLocalTranslationAbortError(error: unknown) {
     return error instanceof Error && error.name === ABORT_ERROR_NAME;
-};
+}
 
-export const stopActiveLocalTranslation = async () => undefined;
+export async function stopActiveLocalTranslation(): Promise<void> {}
 
-export const runWithLocalTranslationModelReleased = async <Result>(
+export async function runWithLocalTranslationModelReleased<Result>(
     _modelId: LocalTranslationModelId,
-    operation: () => Promise<Result>
-): Promise<Result> => operation();
+    operation: () => Promise<Result>,
+): Promise<Result> {
+    return operation();
+}
 
-export const getLoadedLocalTranslationModelId = (): LocalTranslationModelId | null => null;
+export function getLoadedLocalTranslationModelId(): LocalTranslationModelId | null {
+    return null;
+}
 
-export const ensureLocalTranslationModelLoaded = async (
-    _modelId?: LocalTranslationModelId | null
-): Promise<void> => undefined;
+export async function ensureLocalTranslationModelLoaded(
+    _modelId?: LocalTranslationModelId | null,
+): Promise<void> {}
 
-export const translateWithLocalModel = async (
+export async function translateWithLocalModel(
     _args: LocalTranslationArgs,
-    _options: LocalTranslationOptions = {}
-): Promise<string> => {
+    _options: LocalTranslationOptions = {},
+): Promise<string> {
     throw new Error(LOCAL_TRANSLATIONS_MOBILE_ONLY_ERROR);
-};
+}

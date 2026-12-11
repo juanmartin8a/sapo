@@ -18,7 +18,7 @@ import type { SettingsRowIcon } from "@/components/settings/ui/SettingsRow.types
 const ICONS = {
     sun: SunIcon,
     moon: MoonIcon,
-    'sun-moon': SunMoonIcon,
+    "sun-moon": SunMoonIcon,
     subscription: EarthIcon,
     restore: RepeatIcon,
     manage: SettingsIconSvg,

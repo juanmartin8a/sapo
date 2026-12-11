@@ -20,7 +20,7 @@ export default function HomePager({ ref, progress, ...props }: HomePagerProps) {
             "worklet";
             progress.set(Math.max(0, Math.min(1, event.position + event.offset)));
         },
-        ["onPageScroll"]
+        ["onPageScroll"],
     );
     // Reanimated delivers the flattened native payload, while PagerView types the React wrapper event.
     const animatedPageScrollHandler = handlePageScroll as unknown as PagerViewProps["onPageScroll"];

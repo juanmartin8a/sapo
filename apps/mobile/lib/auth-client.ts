@@ -13,14 +13,23 @@ type AuthClient = ReturnType<
     typeof createAuthClient<{ plugins: [ReturnType<typeof convexClient>] }>
 >;
 
+function getExpoScheme(): string {
+    const scheme = Constants.expoConfig?.scheme;
+    if (Array.isArray(scheme)) {
+        return scheme[0] ?? "";
+    }
+    return scheme ?? "";
+}
+
 function createNativeAuthClient(): AuthClient {
+    const scheme = getExpoScheme();
     return createAuthClient({
         baseURL: CONVEX_SITE_URL ?? undefined,
         plugins: [
             convexClient(),
             expoClient({
-                scheme: Constants.expoConfig?.scheme as string,
-                storagePrefix: Constants.expoConfig?.scheme as string,
+                scheme,
+                storagePrefix: scheme,
                 storage: SecureStore,
             }),
         ],
@@ -38,6 +47,17 @@ function createWebAuthClient(): AuthClient {
 }
 
 export const authClient = Platform.OS === "web" ? createWebAuthClient() : createNativeAuthClient();
+
+export async function signOutCurrentSession() {
+    const result = await authClient.signOut();
+
+    if (result?.error) {
+        if (__DEV__) {
+            console.warn("Sign out failed", result.error);
+        }
+        throw new Error("Unable to sign out. Please try again.");
+    }
+}
 
 export async function getConvexAccessToken() {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -57,24 +77,34 @@ export async function getConvexAccessToken() {
 }
 
 export async function getConvexAccessTokenWithUserId() {
+    let prefetchedUserId: string | null = null;
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
-        const { data: sessionData } = await authClient.getSession();
-        const userId = sessionData?.user?.id ?? null;
+        const userId: string | null =
+            prefetchedUserId ?? (await authClient.getSession()).data?.user?.id ?? null;
+        prefetchedUserId = null;
+
+        if (!userId) {
+            continue;
+        }
+
         const { data: convexTokenData } = await authClient.convex.token();
         const convexToken = convexTokenData?.token ?? null;
-        const { data: confirmedSessionData } = await authClient.getSession();
-        const confirmedUserId = confirmedSessionData?.user?.id ?? null;
 
-        if (convexToken && userId && userId === confirmedUserId) {
+        if (!convexToken) {
+            continue;
+        }
+
+        const confirmedUserId = (await authClient.getSession()).data?.user?.id ?? null;
+
+        if (userId === confirmedUserId) {
             return {
                 token: convexToken,
                 userId,
             };
         }
 
-        if (attempt === 0) {
-            await authClient.getSession();
-        }
+        prefetchedUserId = confirmedUserId;
     }
 
     return null;

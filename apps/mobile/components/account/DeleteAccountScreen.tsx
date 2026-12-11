@@ -1,5 +1,5 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
+import type { AppTheme } from "@/constants/theme";
+import useThemeStyles from "@/hooks/useThemeStyles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Animated,
@@ -27,12 +27,7 @@ import { getSessionUserAuthState } from "@/utils/auth";
 import { triggerErrorHaptic, triggerStrongImpactHaptic } from "@/lib/haptics";
 import { useAuthState } from "@/providers/AuthStateProvider";
 
-type ConfirmationStatus =
-    | "checking"
-    | "processing"
-    | "completed"
-    | "home"
-    | "failed";
+type ConfirmationStatus = "checking" | "processing" | "completed" | "home" | "failed";
 
 type RouteState = {
     index?: number;
@@ -46,7 +41,8 @@ type RouteRecord = {
     [key: string]: unknown;
 };
 
-const DELETE_ACCOUNT_ERROR_MESSAGE = "Unable to delete the account. Please try the email link again.";
+const DELETE_ACCOUNT_ERROR_MESSAGE =
+    "Unable to delete the account. Please try the email link again.";
 const completedDeleteAccountTokens = new Set<string>();
 const deleteAccountTokenRequests = new Map<string, Promise<void>>();
 
@@ -145,16 +141,13 @@ function confirmDeleteAccountToken(token: string) {
     return request;
 }
 
+const NON_TERMINAL_STATUSES = new Set<ConfirmationStatus>(["checking", "processing"]);
+
 function shouldAnimateStatusChange(
     previousStatus: ConfirmationStatus,
-    nextStatus: ConfirmationStatus
+    nextStatus: ConfirmationStatus,
 ) {
-    const nonTerminalStatuses: ConfirmationStatus[] = ["checking", "processing"];
-
-    return !(
-        nonTerminalStatuses.includes(previousStatus) &&
-        nonTerminalStatuses.includes(nextStatus)
-    );
+    return !(NON_TERMINAL_STATUSES.has(previousStatus) && NON_TERMINAL_STATUSES.has(nextStatus));
 }
 
 export default function DeleteAccountScreen() {
@@ -168,7 +161,6 @@ export default function DeleteAccountScreen() {
     const { status: authStatus } = useAuthState();
     const [status, setStatus] = useState<ConfirmationStatus>("checking");
     const [visibleStatus, setVisibleStatus] = useState<ConfirmationStatus>("checking");
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [contentTransitionValue] = useState(() => new Animated.Value(1));
     const contentTransitionRunRef = useRef(0);
     const statusToRevealRef = useRef<ConfirmationStatus | null>(null);
@@ -180,7 +172,14 @@ export default function DeleteAccountScreen() {
     }, [router]);
 
     useEffect(() => {
-        if (status === "home" || status === visibleStatus) {
+        if (status === "home") {
+            return;
+        }
+
+        if (status === visibleStatus) {
+            if (statusToRevealRef.current !== visibleStatus) {
+                contentTransitionValue.setValue(1);
+            }
             return;
         }
 
@@ -198,20 +197,24 @@ export default function DeleteAccountScreen() {
         contentTransitionRunRef.current = transitionRun;
         contentTransitionValue.stopAnimation();
 
-        Animated.timing(contentTransitionValue, {
+        const transition = Animated.timing(contentTransitionValue, {
             toValue: 0,
             duration: 120,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
-        }).start(({ finished }) => {
+        });
+        transition.start(({ finished }) => {
             if (!finished || contentTransitionRunRef.current !== transitionRun) {
                 return;
             }
 
-            contentTransitionValue.setValue(0);
             statusToRevealRef.current = status;
             setVisibleStatus(status);
         });
+
+        return () => {
+            transition.stop();
+        };
     }, [contentTransitionValue, status, visibleStatus]);
 
     useEffect(() => {
@@ -219,13 +222,21 @@ export default function DeleteAccountScreen() {
             return;
         }
 
-        statusToRevealRef.current = null;
-        Animated.timing(contentTransitionValue, {
+        const transition = Animated.timing(contentTransitionValue, {
             toValue: 1,
             duration: 180,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
-        }).start();
+        });
+        transition.start(({ finished }) => {
+            if (finished && statusToRevealRef.current === visibleStatus) {
+                statusToRevealRef.current = null;
+            }
+        });
+
+        return () => {
+            transition.stop();
+        };
     }, [contentTransitionValue, visibleStatus]);
 
     useEffect(() => {
@@ -331,7 +342,6 @@ export default function DeleteAccountScreen() {
                         console.warn("Delete account confirmation failed", error);
                     }
 
-                    setErrorMessage(DELETE_ACCOUNT_ERROR_MESSAGE);
                     setStatus("failed");
                 });
 
@@ -381,7 +391,6 @@ export default function DeleteAccountScreen() {
                 console.warn("Delete account confirmation failed", error);
             }
 
-            setErrorMessage(DELETE_ACCOUNT_ERROR_MESSAGE);
             setStatus("failed");
         });
 
@@ -406,7 +415,7 @@ export default function DeleteAccountScreen() {
         visibleStatus === "completed"
             ? "Account deletion confirmed. We are finishing cleanup now."
             : visibleStatus === "failed"
-              ? errorMessage ?? DELETE_ACCOUNT_ERROR_MESSAGE
+              ? DELETE_ACCOUNT_ERROR_MESSAGE
               : "Keep this screen open while we confirm deletion.";
     const isTerminalStatus = visibleStatus === "completed" || visibleStatus === "failed";
     const sapoWidth = windowWidth * 0.4;
@@ -469,70 +478,71 @@ export default function DeleteAccountScreen() {
     );
 }
 
-const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
-    container: {
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: colors.background,
-    },
-    contentAnchor: {
-        position: "relative",
-        width: "100%",
-        alignItems: "center",
-    },
-    content: {
-        width: "100%",
-        maxWidth: 420,
-        alignItems: "center",
-        paddingHorizontal: 24,
-        gap: 14,
-    },
-    contentSizer: {
-        opacity: 0,
-    },
-    activeContent: {
-        position: "absolute",
-        top: 0,
-        alignSelf: "center",
-    },
-    title: {
-        color: colors.text,
-        fontSize: 24,
-        lineHeight: 29,
-        fontWeight: "700",
-        textAlign: "center",
-    },
-    message: {
-        maxWidth: 320,
-        color: colors.muted,
-        fontSize: 16,
-        lineHeight: 22,
-        textAlign: "center",
-    },
-    button: {
-        width: "100%",
-        maxWidth: 320,
-        minHeight: 42,
-        alignItems: "center",
-        justifyContent: "center",
-        marginTop: 10,
-        borderRadius: 12,
-        backgroundColor: colors.primary,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-    },
-    buttonPressed: {
-        opacity: 0.8,
-    },
-    buttonText: {
-        color: colors.onPrimary,
-        fontSize: 14,
-        fontWeight: "600",
-    },
-    frog: {
-        position: "absolute",
-        top: "100%",
-        marginTop: 56,
-    },
-});
+const createStyles = ({ colors }: AppTheme) =>
+    StyleSheet.create({
+        container: {
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.background,
+        },
+        contentAnchor: {
+            position: "relative",
+            width: "100%",
+            alignItems: "center",
+        },
+        content: {
+            width: "100%",
+            maxWidth: 420,
+            alignItems: "center",
+            paddingHorizontal: 24,
+            gap: 14,
+        },
+        contentSizer: {
+            opacity: 0,
+        },
+        activeContent: {
+            position: "absolute",
+            top: 0,
+            alignSelf: "center",
+        },
+        title: {
+            color: colors.text,
+            fontSize: 24,
+            lineHeight: 29,
+            fontWeight: "700",
+            textAlign: "center",
+        },
+        message: {
+            maxWidth: 320,
+            color: colors.muted,
+            fontSize: 16,
+            lineHeight: 22,
+            textAlign: "center",
+        },
+        button: {
+            width: "100%",
+            maxWidth: 320,
+            minHeight: 42,
+            alignItems: "center",
+            justifyContent: "center",
+            marginTop: 10,
+            borderRadius: 12,
+            backgroundColor: colors.primary,
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+        },
+        buttonPressed: {
+            opacity: 0.8,
+        },
+        buttonText: {
+            color: colors.onPrimary,
+            fontSize: 14,
+            fontWeight: "600",
+        },
+        frog: {
+            position: "absolute",
+            top: "100%",
+            marginTop: 56,
+        },
+    });

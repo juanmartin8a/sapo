@@ -1,16 +1,21 @@
-import { Picker, Column, Row, RNHostView, Text } from '@expo/ui';
-import { THEME_ICONS, THEME_OPTIONS } from '@/constants/theme';
-import SettingsIcon from '@/components/settings/ui/SettingsIcon';
-import { useAppTheme } from '@/providers/AppThemeProvider';
+import { Column, Picker, RNHostView, Row, Text } from "@expo/ui";
+
+import SettingsIcon from "@/components/settings/ui/SettingsIcon";
+import { THEME_ICONS, THEME_OPTIONS } from "@/constants/theme";
+import { useAppTheme, useThemePreference } from "@/providers/AppThemeProvider";
 
 export default function SettingsAppearanceSection() {
-    const { preference, setPreference, settingsColors } = useAppTheme();
+    const { settingsColors } = useAppTheme();
+    const { preference, setPreference } = useThemePreference();
 
     return (
         <Column spacing={8}>
             <Row alignment="center" spacing={12}>
                 <RNHostView matchContents>
-                    <SettingsIcon icon={THEME_ICONS[preference]} color={settingsColors.primaryText} />
+                    <SettingsIcon
+                        icon={THEME_ICONS[preference]}
+                        color={settingsColors.primaryText}
+                    />
                 </RNHostView>
                 <Text textStyle={{ color: settingsColors.primaryText }}>Appearance</Text>
             </Row>
@@ -20,7 +25,7 @@ export default function SettingsAppearanceSection() {
                 appearance="menu"
                 accessibilityLabel="Appearance"
             >
-                {THEME_OPTIONS.map(option => (
+                {THEME_OPTIONS.map((option) => (
                     <Picker.Item key={option.value} label={option.label} value={option.value} />
                 ))}
             </Picker>

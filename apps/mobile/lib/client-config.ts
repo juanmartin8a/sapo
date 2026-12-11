@@ -1,8 +1,6 @@
 const rawConvexSiteUrl = process.env.EXPO_PUBLIC_CONVEX_SITE_URL?.trim();
 
-export const CONVEX_SITE_URL = rawConvexSiteUrl
-    ? rawConvexSiteUrl.replace(/\/$/, "")
-    : null;
+export const CONVEX_SITE_URL = rawConvexSiteUrl ? rawConvexSiteUrl.replace(/\/$/, "") : null;
 
 export function getRequiredConvexSiteUrl() {
     if (!CONVEX_SITE_URL) {

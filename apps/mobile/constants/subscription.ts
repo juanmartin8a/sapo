@@ -1,21 +1,13 @@
-import {
-    DEFAULT_SUBSCRIPTION_PLAN_LIMITS,
-    type SubscriptionUsageOperation,
-} from "@sapo/backend/constants/subscriptions";
+import type { SubscriptionUsageOperation } from "@sapo/backend/constants/subscriptions";
 
-export { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
+export type SubscriptionStatus = "checking" | "inactive" | "activating" | "active";
+export type TransformationOperation = SubscriptionUsageOperation;
+export type OnlineAction = TransformationOperation | "translate-and-respell";
 
 export const SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE = "Subscription linked elsewhere";
 export const SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE = "Session changed";
 export const SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE = "Account deletion in progress";
-export const SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE =
-    "This account is currently being deleted.";
-
-export const SUBSCRIPTION_PLAN_LIMITS = DEFAULT_SUBSCRIPTION_PLAN_LIMITS;
-
-export type TransformationOperation = SubscriptionUsageOperation;
-
-export type OnlineAction = TransformationOperation | "translate-and-respell";
+export const SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE = "This account is currently being deleted.";
 
 export const ONLINE_ACTION_LABELS: Record<OnlineAction, string> = {
     translate: "online translation",
@@ -25,7 +17,7 @@ export const ONLINE_ACTION_LABELS: Record<OnlineAction, string> = {
 
 export function getOnlineAction(
     operation: TransformationOperation,
-    translateThenRespell: boolean
+    translateThenRespell: boolean,
 ): OnlineAction {
     return operation === "respell" && translateThenRespell ? "translate-and-respell" : operation;
 }

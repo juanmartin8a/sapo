@@ -2,6 +2,7 @@ export const APP_SCHEME = "sapo";
 
 export const APP_ROUTE_NAMES = {
     DELETE_ACCOUNT: "delete-account",
+    DEMO_ACCESS: "demo-access",
     SETTINGS_MODAL: "settings-modal",
 } as const;
 

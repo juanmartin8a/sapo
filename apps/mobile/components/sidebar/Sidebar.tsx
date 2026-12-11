@@ -1,90 +1,112 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
-import { useEffect, useCallback } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from 'react-native';
-import { useNetworkState } from 'expo-network';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn, FadeOut, LinearTransition, SharedValue, useAnimatedStyle } from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useCallback, useEffect } from "react";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Animated, {
+    FadeIn,
+    FadeOut,
+    LinearTransition,
+    type SharedValue,
+    useAnimatedStyle,
+} from "react-native-reanimated";
+
 import ChevronRightIcon from "@/assets/icons/chevron-right.svg";
-import usePagerStore from '@/stores/pagerStore';
-import useLanguageSelectionStore from '@/stores/languageSelectionStore';
-import {
-    DEFAULT_SOURCE_LANGUAGE_ID,
-    DEFAULT_TARGET_LANGUAGE_ID,
-    languages,
-    languagesPlusAutoDetect,
-} from '@/constants/languages';
-import { HOME_BOTTOM_SHEET_KEYS } from '@/constants/bottomSheets';
-import { APP_ROUTES } from '@/constants/routes';
-import useTransformationOperationStore from '@/stores/transformationOperationStore';
-import useHomeBottomSheetStore from '@/stores/homeBottomSheetStore';
-import useLocalModelStore from '@/stores/localModelStore';
-import type { HomeBottomSheetKey } from '@/types/bottomSheets';
-import { LOCAL_TRANSLATION_MODELS } from '@/constants/localModelCatalog';
-import SidebarFooter from './SidebarFooter';
-import SidebarToggle from './SidebarToggle';
-import { useAuthState } from '@/providers/AuthStateProvider';
-import { triggerErrorHaptic, triggerLightImpactHaptic, triggerSelectionHaptic } from '@/lib/haptics';
-import { UI_DISABLED_OPACITY } from '@/constants/ui';
-import useSubscriptionAccess from '@/hooks/useSubscriptionAccess';
-import useSubscriptionPrompt from '@/hooks/useSubscriptionPrompt';
+import SidebarFooter from "@/components/sidebar/SidebarFooter";
+import SidebarLocalModelSection from "@/components/sidebar/SidebarLocalModelSection";
+import SidebarToggle from "@/components/sidebar/SidebarToggle";
+import { HOME_BOTTOM_SHEET_KEYS } from "@/constants/bottomSheets";
+import type { AppTheme } from "@/constants/theme";
+import { UI_DISABLED_OPACITY } from "@/constants/ui";
+import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
+import useSubscriptionPrompt from "@/hooks/useSubscriptionPrompt";
+import useThemeStyles from "@/hooks/useThemeStyles";
+import { triggerErrorHaptic, triggerSelectionHaptic } from "@/lib/haptics";
+import { useAuthState } from "@/providers/AuthStateProvider";
+import useHomeBottomSheetStore from "@/stores/homeBottomSheetStore";
+import useLanguageSelectionStore, {
+    resolveSelectedLanguages,
+} from "@/stores/languageSelectionStore";
+import useLocalModelStore from "@/stores/localModelStore";
+import usePagerStore from "@/stores/pagerStore";
+import useTransformationOperationStore from "@/stores/transformationOperationStore";
+import type { HomeBottomSheetKey } from "@/types/bottomSheets";
+
+const FADE_IN = FadeIn.duration(180);
+const FADE_OUT = FadeOut.duration(120);
+const LAYOUT_TRANSITION = LinearTransition.duration(220);
 
 type SidebarProps = {
     translationX: SharedValue<number>;
     width: number;
 };
 
-const Sidebar = ({ translationX, width }: SidebarProps) => {
+type SidebarLanguageRowProps = {
+    label: string;
+    value: string;
+    onPress: () => void;
+    colors: AppTheme["colors"];
+    styles: ReturnType<typeof createStyles>;
+    first?: boolean;
+    animatedEntry?: boolean;
+};
+
+function SidebarLanguageRow({
+    label,
+    value,
+    onPress,
+    colors,
+    styles,
+    first = false,
+    animatedEntry = false,
+}: SidebarLanguageRowProps) {
+    return (
+        <Animated.View
+            entering={animatedEntry ? FADE_IN : undefined}
+            exiting={animatedEntry ? FADE_OUT : undefined}
+            layout={animatedEntry ? undefined : LAYOUT_TRANSITION}
+            style={[styles.inputContainer, first && styles.sourceInputContainer]}
+        >
+            <TouchableOpacity accessibilityRole="button" onPress={onPress} activeOpacity={0.7}>
+                <View style={styles.field}>
+                    <Text style={styles.label}>{label}</Text>
+                    <View style={styles.languageValue}>
+                        <Text style={styles.languageText} numberOfLines={1}>
+                            {value}
+                        </Text>
+                        <ChevronRightIcon width={22} height={22} stroke={colors.text} />
+                    </View>
+                </View>
+            </TouchableOpacity>
+        </Animated.View>
+    );
+}
+
+export default function Sidebar({ translationX, width }: SidebarProps) {
     const { styles, colors } = useThemeStyles(createStyles);
-    const router = useRouter();
     const insets = useSafeAreaInsets();
     const { status: authStatus } = useAuthState();
-    const {
-        onlineAccessBlockReason,
-        isConfirmedInactive: isSubscriptionInactive,
-    } = useSubscriptionAccess();
+    const { onlineAccessBlockReason, isConfirmedInactive: isSubscriptionInactive } =
+        useSubscriptionAccess();
     const showSubscriptionPrompt = useSubscriptionPrompt();
     const singleScreen = usePagerStore((state) => state.singleScreen);
     const setSingleScreen = usePagerStore((state) => state.setSingleScreen);
     const operation = useTransformationOperationStore((state) => state.operation);
-    const translateThenRespell = useTransformationOperationStore((state) => state.translateThenRespell);
-    const setTranslateThenRespell = useTransformationOperationStore((state) => state.setTranslateThenRespell);
-    const setOperation = useTransformationOperationStore((state) => state.setOperation);
-    const isLocalModelDownloaded = useLocalModelStore((state) => state.isDownloaded);
+    const translateThenRespell = useTransformationOperationStore(
+        (state) => state.translateThenRespell,
+    );
+    const setTranslateThenRespell = useTransformationOperationStore(
+        (state) => state.setTranslateThenRespell,
+    );
     const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled);
-    const isLocalModelLoaded = useLocalModelStore((state) => state.isLoaded);
-    const isLocalModelLoading = useLocalModelStore((state) => state.isLoading);
-    const loadingLocalModelId = useLocalModelStore((state) => state.loadingModelId);
-    const deletingLocalModelId = useLocalModelStore((state) => state.deletingModelId);
-    const isLocalModelRefreshing = useLocalModelStore((state) => state.isRefreshing);
-    const selectedLocalModelId = useLocalModelStore((state) => state.selectedModelId);
-    const downloadedLocalModelCount = useLocalModelStore((state) => state.downloadedModelIds.length);
-    const refreshLocalModelStatus = useLocalModelStore((state) => state.refreshDownloadedStatus);
-    const loadLocalModel = useLocalModelStore((state) => state.loadModel);
-    const setLocalModelEnabled = useLocalModelStore((state) => state.setEnabled);
-    const networkState = useNetworkState();
-    const selectedLocalModel = LOCAL_TRANSLATION_MODELS.find((model) => model.id === selectedLocalModelId)
-        ?? null;
-    const hasSingleDownloadedLocalModel = downloadedLocalModelCount === 1;
-    const hasInternetConnection = networkState.isInternetReachable ?? networkState.isConnected ?? false;
-    const isSelectedLocalModelLoading = isLocalModelLoading &&
-        loadingLocalModelId === selectedLocalModelId;
-    const isLocalModelBusy = isSelectedLocalModelLoading ||
-        isLocalModelRefreshing ||
-        deletingLocalModelId !== null;
+    const respellLanguage = useLanguageSelectionStore((state) => state.respellLanguage);
+    const sourceLanguageId = useLanguageSelectionStore((state) => state.sourceLanguageId);
+    const targetLanguageId = useLanguageSelectionStore((state) => state.targetLanguageId);
+    const { inputLanguage, targetLanguage } = resolveSelectedLanguages({
+        sourceLanguageId,
+        targetLanguageId,
+    });
+
     const canUseOnlineFeatures = onlineAccessBlockReason === null;
-    const shouldUseLocalOnly = authStatus === 'signed_out' || isSubscriptionInactive;
-    const shouldShowLoadModelButton = isLocalModelDownloaded && !isLocalModelLoaded;
-    const respellLanguage = useLanguageSelectionStore(state => state.respellLanguage);
-    const selectedIndex0 = useLanguageSelectionStore(state => state.selectedIndex0);
-    const selectedIndex1 = useLanguageSelectionStore(state => state.selectedIndex1);
-    const inputLanguage =
-        languagesPlusAutoDetect[selectedIndex0 as keyof typeof languagesPlusAutoDetect]
-        ?? languagesPlusAutoDetect[DEFAULT_SOURCE_LANGUAGE_ID];
-    const targetLanguage =
-        languages[selectedIndex1 as keyof typeof languages]
-        ?? languages[DEFAULT_TARGET_LANGUAGE_ID];
+    const shouldUseLocalOnly = authStatus === "signed_out" || isSubscriptionInactive;
 
     const requestBottomSheet = useCallback((sheet: HomeBottomSheetKey) => {
         const { bottomSheet, loading, showBottomSheet } = useHomeBottomSheetStore.getState();
@@ -93,81 +115,28 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
         }
     }, []);
 
-    const handleSelectOnlineMode = useCallback(() => {
-        if (!isLocalModelEnabled) {
-            return;
-        }
-
-        triggerSelectionHaptic();
-        setLocalModelEnabled(false);
-    }, [isLocalModelEnabled, setLocalModelEnabled]);
-
-    const handleSelectLocalMode = useCallback(() => {
-        if (isLocalModelEnabled) {
-            return;
-        }
-
-        triggerSelectionHaptic();
-        setLocalModelEnabled(true);
-    }, [isLocalModelEnabled, setLocalModelEnabled]);
-
-    const handleLocalModelAction = useCallback(async () => {
-        if (!isLocalModelDownloaded || isLocalModelLoaded || isLocalModelBusy) {
-            return;
-        }
-
-        triggerLightImpactHaptic();
-
-        try {
-            await loadLocalModel();
-        } catch (error) {
-            if (__DEV__) {
-                console.warn("Unable to load local model", error);
-            }
-
-            triggerErrorHaptic();
-            Alert.alert(
-                "Unable to load local model",
-                "Unable to load the local model. Please try again."
-            );
-        }
-    }, [isLocalModelDownloaded, isLocalModelLoaded, isLocalModelBusy, loadLocalModel]);
-
-    const handleManageModelsPress = useCallback(() => {
-        router.push(APP_ROUTES.LOCAL_MODELS);
-    }, [router]);
-
-    const handleLocalModelSelectorPress = useCallback(() => {
-        if (downloadedLocalModelCount === 0) {
-            handleManageModelsPress();
-        } else if (downloadedLocalModelCount > 1) {
-            requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.LOCAL_MODEL);
-        }
-    }, [downloadedLocalModelCount, handleManageModelsPress, requestBottomSheet]);
-
     const handleTranslatePress = useCallback(() => {
-        if (operation === 'translate') {
+        if (operation === "translate") {
             return;
         }
-
         triggerSelectionHaptic();
-        setOperation('translate');
-    }, [operation, setOperation]);
+        useTransformationOperationStore.getState().setOperation("translate");
+    }, [operation]);
 
     const handleRespellPress = useCallback(() => {
-        if (operation === 'respell') {
+        if (operation === "respell") {
             return;
         }
 
         if (onlineAccessBlockReason) {
             triggerErrorHaptic();
-            showSubscriptionPrompt('respell', onlineAccessBlockReason);
+            showSubscriptionPrompt("respell", onlineAccessBlockReason);
             return;
         }
 
         triggerSelectionHaptic();
-        setOperation('respell');
-    }, [onlineAccessBlockReason, operation, setOperation, showSubscriptionPrompt]);
+        useTransformationOperationStore.getState().setOperation("respell");
+    }, [onlineAccessBlockReason, operation, showSubscriptionPrompt]);
 
     const handleInputLanguagePress = useCallback(() => {
         requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.INPUT_LANGUAGE);
@@ -177,26 +146,30 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
         requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.TARGET_LANGUAGE);
     }, [requestBottomSheet]);
 
-    useEffect(() => {
-        void refreshLocalModelStatus();
-    }, [refreshLocalModelStatus]);
+    const handleRespellLanguagePress = useCallback(() => {
+        requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.RESPELL_LANGUAGE);
+    }, [requestBottomSheet]);
 
     useEffect(() => {
-        if (!shouldUseLocalOnly) return;
+        void useLocalModelStore.getState().refreshDownloadedStatus();
+    }, []);
 
-        if (operation === 'respell') {
-            setOperation('translate');
+    useEffect(() => {
+        if (!shouldUseLocalOnly) {
+            return;
+        }
+
+        if (operation === "respell") {
+            useTransformationOperationStore.getState().setOperation("translate");
         }
         if (!isLocalModelEnabled) {
-            setLocalModelEnabled(true);
+            useLocalModelStore.getState().setEnabled(true);
         }
-    }, [isLocalModelEnabled, operation, setLocalModelEnabled, setOperation, shouldUseLocalOnly]);
+    }, [isLocalModelEnabled, operation, shouldUseLocalOnly]);
 
-    const animatedStyle = useAnimatedStyle(() => {
-        return {
-            transform: [{ translateX: translationX.value - width }],
-        };
-    });
+    const animatedStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: translationX.get() - width }],
+    }));
 
     return (
         <Animated.View
@@ -219,35 +192,39 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                 <View style={styles.operationSection}>
                     <View style={styles.operationToggleContainer}>
                         <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: operation === "translate" }}
                             onPress={handleTranslatePress}
                             activeOpacity={0.7}
                             style={[
                                 styles.operationOption,
-                                operation === 'translate' && styles.operationOptionActive,
+                                operation === "translate" && styles.operationOptionActive,
                             ]}
                         >
                             <Text
                                 style={[
                                     styles.operationOptionText,
-                                    operation === 'translate' && styles.operationOptionTextActive,
+                                    operation === "translate" && styles.operationOptionTextActive,
                                 ]}
                             >
                                 Translate
                             </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: operation === "respell" }}
                             onPress={handleRespellPress}
                             activeOpacity={0.7}
                             style={[
                                 styles.operationOption,
-                                operation === 'respell' && styles.operationOptionActive,
+                                operation === "respell" && styles.operationOptionActive,
                                 !canUseOnlineFeatures && styles.operationOptionDisabled,
                             ]}
                         >
                             <Text
                                 style={[
                                     styles.operationOptionText,
-                                    operation === 'respell' && styles.operationOptionTextActive,
+                                    operation === "respell" && styles.operationOptionTextActive,
                                     !canUseOnlineFeatures && styles.operationOptionTextDisabled,
                                 ]}
                             >
@@ -264,10 +241,10 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                         lightThumb
                     />
                 </View>
-                {operation === 'respell' && (
+                {operation === "respell" ? (
                     <Animated.View
-                        entering={FadeIn.duration(180)}
-                        exiting={FadeOut.duration(120)}
+                        entering={FADE_IN}
+                        exiting={FADE_OUT}
                         style={styles.modeToggleContainer}
                     >
                         <SidebarToggle
@@ -276,404 +253,130 @@ const Sidebar = ({ translationX, width }: SidebarProps) => {
                             onValueChange={setTranslateThenRespell}
                         />
                     </Animated.View>
-                )}
-                <Animated.View layout={LinearTransition.duration(220)} style={[styles.inputContainer, styles.sourceInputContainer]}>
-                    <TouchableOpacity
-                        onPress={handleInputLanguagePress}
-                        activeOpacity={0.7}
-                    >
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Source:</Text>
-                            <View style={styles.languageValue}>
-                                <Text style={styles.languageText} numberOfLines={1}>{inputLanguage}</Text>
-                                <ChevronRightIcon width={22} height={22} stroke={colors.text} />
-                            </View>
-                        </View>
-                    </TouchableOpacity>
-                </Animated.View>
-                <Animated.View layout={LinearTransition.duration(220)} style={styles.inputContainer}>
-                    <TouchableOpacity
-                        onPress={handleTargetLanguagePress}
-                        activeOpacity={0.7}
-                    >
-                        <View style={styles.field}>
-                            <Text style={styles.label}>Target:</Text>
-                            <View style={styles.languageValue}>
-                                <Text style={styles.languageText} numberOfLines={1}>{targetLanguage}</Text>
-                                <ChevronRightIcon width={22} height={22} stroke={colors.text} />
-                            </View>
-                        </View>
-                    </TouchableOpacity>
-                </Animated.View>
-                {operation === 'respell' && translateThenRespell && (
-                    <Animated.View
-                        entering={FadeIn.duration(180)}
-                        exiting={FadeOut.duration(120)}
-                        style={styles.inputContainer}
-                    >
-                        <TouchableOpacity onPress={() => requestBottomSheet(HOME_BOTTOM_SHEET_KEYS.RESPELL_LANGUAGE)} activeOpacity={0.7}>
-                            <View style={styles.field}>
-                                <Text style={styles.label}>Respell:</Text>
-                                <View style={styles.languageValue}>
-                                    <Text style={styles.languageText} numberOfLines={1}>{respellLanguage}</Text>
-                                    <ChevronRightIcon width={22} height={22} stroke={colors.text} />
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-                    </Animated.View>
-                )}
-                {operation === 'translate' && (
-                    <Animated.View
-                        entering={FadeIn.duration(180)}
-                        exiting={FadeOut.duration(120)}
-                        layout={LinearTransition.duration(220)}
-                        style={styles.localModelContainer}
-                    >
-                        {canUseOnlineFeatures && (
-                            <View style={styles.localModeToggleContainer}>
-                                <TouchableOpacity
-                                    onPress={handleSelectOnlineMode}
-                                    activeOpacity={0.7}
-                                    style={[
-                                        styles.localModeOption,
-                                        !isLocalModelEnabled && styles.localModeOptionActive,
-                                    ]}
-                                >
-                                    <View style={styles.localModeOnlineLabel}>
-                                        <Text
-                                            style={[
-                                                styles.localModeOptionText,
-                                                !isLocalModelEnabled && styles.localModeOptionTextActive,
-                                            ]}
-                                        >
-                                            Online
-                                        </Text>
-                                        <View
-                                            style={[
-                                                styles.connectionDot,
-                                                hasInternetConnection ? styles.connectionDotOnline : styles.connectionDotOffline,
-                                            ]}
-                                        />
-                                    </View>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={handleSelectLocalMode}
-                                    activeOpacity={0.7}
-                                    style={[
-                                        styles.localModeOption,
-                                        isLocalModelEnabled && styles.localModeOptionActive,
-                                    ]}
-                                >
-                                    <Text
-                                        style={[
-                                            styles.localModeOptionText,
-                                            isLocalModelEnabled && styles.localModeOptionTextActive,
-                                        ]}
-                                    >
-                                        Local
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                        )}
-                        <View style={[
-                            styles.localModelSelectorContainer,
-                            !canUseOnlineFeatures && styles.localModelSelectorContainerNoToggle,
-                        ]}>
-                            <Text style={styles.localModelSelectorLabel}>Local model:</Text>
-                            <TouchableOpacity
-                                onPress={handleLocalModelSelectorPress}
-                                disabled={hasSingleDownloadedLocalModel}
-                                activeOpacity={0.7}
-                            >
-                                <View style={styles.localModelSelectorField}>
-                                    <View style={styles.localModelNameContainer}>
-                                        <Text style={styles.localModelSelectorText} numberOfLines={1}>
-                                            {selectedLocalModel?.displayName ?? "None"}
-                                        </Text>
-                                        {selectedLocalModel ? (
-                                            <View
-                                                style={[
-                                                    styles.localModelStatusDot,
-                                                    isSelectedLocalModelLoading
-                                                        ? styles.localModelStatusDotLoading
-                                                        : isLocalModelLoaded
-                                                            ? styles.localModelStatusDotLoaded
-                                                            : styles.localModelStatusDotIdle,
-                                                ]}
-                                            />
-                                        ) : null}
-                                    </View>
-                                    {!hasSingleDownloadedLocalModel && (
-                                        <ChevronRightIcon width={22} height={22} stroke={colors.text} />
-                                    )}
-                                </View>
-                            </TouchableOpacity>
-                        </View>
-                        {shouldShowLoadModelButton && (
-                            <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)}>
-                                <TouchableOpacity
-                                    onPress={handleLocalModelAction}
-                                    disabled={isLocalModelBusy}
-                                    activeOpacity={0.78}
-                                    style={[
-                                        styles.localModelActionButton,
-                                        isLocalModelBusy && styles.localModelActionButtonDisabled,
-                                    ]}
-                                >
-                                    <View style={styles.localModelActionButtonContent}>
-                                        <Text style={styles.localModelActionButtonText}>Load model</Text>
-                                        {isSelectedLocalModelLoading && (
-                                            <View style={styles.localModelActionSpinner} pointerEvents="none">
-                                                <ActivityIndicator color={colors.onPrimary} size="small" />
-                                            </View>
-                                        )}
-                                    </View>
-                                </TouchableOpacity>
-                            </Animated.View>
-                        )}
-                        <Animated.View layout={LinearTransition.duration(220)}>
-                            <TouchableOpacity
-                                onPress={handleManageModelsPress}
-                                activeOpacity={0.78}
-                                style={[styles.localModelActionButton, styles.manageModelsButton]}
-                            >
-                                <View style={styles.localModelActionButtonContent}>
-                                    <Text style={[styles.localModelActionButtonText, styles.manageModelsButtonText]}>
-                                        Manage models
-                                    </Text>
-                                </View>
-                            </TouchableOpacity>
-                        </Animated.View>
-                    </Animated.View>
-                )}
+                ) : null}
+                <SidebarLanguageRow
+                    label="Source:"
+                    value={inputLanguage}
+                    onPress={handleInputLanguagePress}
+                    colors={colors}
+                    styles={styles}
+                    first
+                />
+                <SidebarLanguageRow
+                    label="Target:"
+                    value={targetLanguage}
+                    onPress={handleTargetLanguagePress}
+                    colors={colors}
+                    styles={styles}
+                />
+                {operation === "respell" && translateThenRespell ? (
+                    <SidebarLanguageRow
+                        label="Respell:"
+                        value={respellLanguage}
+                        onPress={handleRespellLanguagePress}
+                        colors={colors}
+                        styles={styles}
+                        animatedEntry
+                    />
+                ) : null}
+                {operation === "translate" ? (
+                    <SidebarLocalModelSection
+                        canUseOnlineFeatures={canUseOnlineFeatures}
+                        onRequestBottomSheet={requestBottomSheet}
+                    />
+                ) : null}
             </ScrollView>
             <SidebarFooter />
         </Animated.View>
     );
-};
+}
 
-const createStyles = ({ colors, scheme }: AppTheme) => StyleSheet.create({
-    topContentScroll: {
-        flex: 1,
-    },
-    topContent: {
-        flexGrow: 1,
-        paddingBottom: 20,
-    },
-    modeToggleContainer: {
-        paddingVertical: 12,
-    },
-    inputContainer: {
-        paddingVertical: 6,
-    },
-    sourceInputContainer: {
-        marginTop: 32,
-    },
-    label: {
-        fontSize: 15,
-        fontWeight: "500",
-        color: colors.subtle,
-        marginRight: 12,
-    },
-    field: {
-        width: "100%",
-        minHeight: 34,
-        justifyContent: 'space-between',
-        alignItems: "center",
-        flexDirection: "row",
-    },
-    languageValue: {
-        flex: 1,
-        flexDirection: 'row',
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-    },
-    languageText: {
-        flexShrink: 1,
-        fontSize: 16,
-        lineHeight: 18,
-        color: colors.text,
-        fontWeight: "500",
-        textAlign: 'right',
-    },
-    localModelContainer: {
-        paddingVertical: 12,
-        marginTop: 32,
-    },
-    localModelSelectorContainer: {
-        paddingTop: 32,
-    },
-    localModelSelectorContainerNoToggle: {
-        paddingTop: 0,
-    },
-    manageModelsButton: {
-        marginTop: 32,
-        backgroundColor: colors.raised,
-    },
-    manageModelsButtonText: {
-        color: colors.text,
-    },
-    localModelSelectorLabel: {
-        color: colors.subtle,
-        fontSize: 15,
-        fontWeight: "500",
-        marginBottom: 2,
-    },
-    localModelSelectorField: {
-        width: "100%",
-        minHeight: 34,
-        alignItems: "center",
-        flexDirection: "row",
-        justifyContent: "space-between",
-    },
-    localModelNameContainer: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 7,
-    },
-    localModelSelectorText: {
-        flexShrink: 1,
-        fontSize: 16,
-        lineHeight: 18,
-        color: colors.text,
-        fontWeight: "500",
-    },
-    localModelStatusDot: {
-        width: 5,
-        height: 5,
-        borderRadius: 3,
-    },
-    localModelStatusDotIdle: {
-        backgroundColor: colors.subtle,
-    },
-    localModelStatusDotLoading: {
-        backgroundColor: '#FFCC00',
-    },
-    localModelStatusDotLoaded: {
-        backgroundColor: '#34C759',
-    },
-    localModelActionButton: {
-        width: '100%',
-        minHeight: 42,
-        marginTop: 8,
-        borderRadius: 12,
-        backgroundColor: colors.primary,
-        alignItems: 'stretch',
-        justifyContent: 'center',
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-    },
-    localModelActionButtonDisabled: {
-        opacity: UI_DISABLED_OPACITY,
-    },
-    localModelActionButtonText: {
-        color: colors.onPrimary,
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    localModelActionButtonContent: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-        position: 'relative',
-    },
-    localModelActionSpinner: {
-        position: 'absolute',
-        right: 0,
-        top: 0,
-        bottom: 0,
-        justifyContent: 'center',
-    },
-    operationSection: {
-        width: '100%',
-        alignItems: 'stretch',
-        marginBottom: 32,
-        marginTop: 8,
-    },
-    operationToggleContainer: {
-        width: '100%',
-        gap: 8,
-    },
-    operationOption: {
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        backgroundColor: 'transparent',
-        borderRadius: 12,
-    },
-    operationOptionActive: {
-        backgroundColor: scheme === 'dark' ? '#ffffff' : colors.primary,
-    },
-    operationOptionDisabled: {
-        opacity: UI_DISABLED_OPACITY,
-    },
-    operationOptionText: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.text,
-    },
-    operationOptionTextActive: {
-        color: colors.onPrimary,
-    },
-    operationOptionTextDisabled: {
-        color: colors.dimmed,
-    },
-    localModeToggleContainer: {
-        width: '100%',
-        flexDirection: 'row',
-        gap: 8,
-    },
-    localModeOption: {
-        flex: 1,
-        minHeight: 42,
-        paddingVertical: 12,
-        paddingHorizontal: 12,
-        backgroundColor: 'transparent',
-        borderRadius: 12,
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-    },
-    localModeOptionActive: {
-        backgroundColor: scheme === 'dark' ? '#ffffff' : colors.primary,
-    },
-    localModeOptionText: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: colors.text,
-    },
-    localModeOptionTextActive: {
-        color: colors.onPrimary,
-    },
-    localModeOnlineLabel: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-        gap: 6,
-    },
-    connectionDot: {
-        width: 5,
-        height: 5,
-        borderRadius: 3,
-    },
-    connectionDotOnline: {
-        backgroundColor: '#34C759',
-    },
-    connectionDotOffline: {
-        backgroundColor: '#FF3B30',
-    },
-    sideBar: {
-        position: "absolute",
-        height: "100%",
-        backgroundColor: colors.background,
-        borderRightWidth: 1,
-        borderRightColor: colors.strongBorder,
-        zIndex: 1,
-        padding: 20,
-        justifyContent: 'space-between',
-    },
-});
-
-export default Sidebar;
+const createStyles = ({ colors, scheme }: AppTheme) =>
+    StyleSheet.create({
+        topContentScroll: {
+            flex: 1,
+        },
+        topContent: {
+            flexGrow: 1,
+            paddingBottom: 20,
+        },
+        modeToggleContainer: {
+            paddingVertical: 12,
+        },
+        inputContainer: {
+            paddingVertical: 6,
+        },
+        sourceInputContainer: {
+            marginTop: 32,
+        },
+        label: {
+            fontSize: 15,
+            fontWeight: "500",
+            color: colors.subtle,
+            marginRight: 12,
+        },
+        field: {
+            width: "100%",
+            minHeight: 34,
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexDirection: "row",
+        },
+        languageValue: {
+            flex: 1,
+            flexDirection: "row",
+            justifyContent: "flex-end",
+            alignItems: "center",
+        },
+        languageText: {
+            flexShrink: 1,
+            fontSize: 16,
+            lineHeight: 18,
+            color: colors.text,
+            fontWeight: "500",
+            textAlign: "right",
+        },
+        operationSection: {
+            width: "100%",
+            alignItems: "stretch",
+            marginBottom: 32,
+            marginTop: 8,
+        },
+        operationToggleContainer: {
+            width: "100%",
+            gap: 8,
+        },
+        operationOption: {
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+            backgroundColor: "transparent",
+            borderRadius: 12,
+        },
+        operationOptionActive: {
+            backgroundColor: scheme === "dark" ? "#ffffff" : colors.primary,
+        },
+        operationOptionDisabled: {
+            opacity: UI_DISABLED_OPACITY,
+        },
+        operationOptionText: {
+            fontSize: 14,
+            fontWeight: "600",
+            color: colors.text,
+        },
+        operationOptionTextActive: {
+            color: colors.onPrimary,
+        },
+        operationOptionTextDisabled: {
+            color: colors.dimmed,
+        },
+        sideBar: {
+            position: "absolute",
+            height: "100%",
+            backgroundColor: colors.background,
+            borderRightWidth: 1,
+            borderRightColor: colors.strongBorder,
+            zIndex: 1,
+            paddingHorizontal: 20,
+            justifyContent: "space-between",
+        },
+    });

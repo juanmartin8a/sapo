@@ -22,20 +22,18 @@ export function getAuthoritativeAuthStatus(args: {
     preserveSignedOutDuringRefresh: boolean;
 }): AuthStatus {
     if (args.isSessionPending) {
-        const isConfirmedSignedOutRefresh =
-            args.isSessionRefetching &&
-            args.sessionUserState === "signed_out" &&
-            args.preserveSignedOutDuringRefresh;
-        const isConfirmedAuthenticatedRefresh =
-            args.isSessionRefetching &&
-            args.sessionUserState === "authenticated" &&
-            args.currentUserState === "authenticated";
+        if (!args.isSessionRefetching) {
+            return "checking";
+        }
 
-        if (isConfirmedSignedOutRefresh) {
+        if (args.sessionUserState === "signed_out" && args.preserveSignedOutDuringRefresh) {
             return "signed_out";
         }
 
-        return isConfirmedAuthenticatedRefresh ? "authenticated" : "checking";
+        return args.sessionUserState === "authenticated" &&
+            args.currentUserState === "authenticated"
+            ? "authenticated"
+            : "checking";
     }
 
     if (args.sessionUserState !== "authenticated") {
@@ -46,7 +44,5 @@ export function getAuthoritativeAuthStatus(args: {
         return "checking";
     }
 
-    return args.currentUserState === "authenticated"
-        ? "authenticated"
-        : "signed_out";
+    return args.currentUserState === "authenticated" ? "authenticated" : "signed_out";
 }

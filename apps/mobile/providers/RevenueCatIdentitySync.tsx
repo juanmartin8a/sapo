@@ -5,14 +5,14 @@ import Purchases, { type CustomerInfo } from "react-native-purchases";
 
 import { api } from "@sapo/backend/api";
 import {
-    getRevenueCatAccessExpirationAtMs,
-    getRevenueCatSubscriptionFingerprint,
-    hasActiveRevenueCatSubscription,
+    getDesiredRevenueCatAppUserId,
+    getRevenueCatCustomerInfo,
+    getRevenueCatSubscriptionState,
     hasRevenueCatConfig,
     isReceiptAlreadyInUseRevenueCatError,
     isRevenueCatSupportedPlatform,
     logOutRevenueCatIdentity,
-    runRevenueCatOperationForUser,
+    runRevenueCatActionForUser,
     setDesiredRevenueCatAppUserId,
 } from "@/lib/revenuecat";
 import { reconcileObservedSubscriptionState } from "@/lib/subscription-reconciliation";
@@ -20,94 +20,66 @@ import { useAuthState } from "@/providers/AuthStateProvider";
 import useRevenueCatOfferingStore from "@/stores/revenueCatOfferingStore";
 import useSubscriptionStatusStore from "@/stores/subscriptionStatusStore";
 
-const identitySyncRetryDelaysMs = [1_000, 2_000, 4_000] as const;
-const maximumExpirationTimerDelayMs = 2_000_000_000;
+const IDENTITY_SYNC_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+const MAXIMUM_EXPIRATION_TIMER_DELAY_MS = 2_000_000_000;
 
-export default function RevenueCatIdentitySync() {
+function useConvexSubscriptionSync() {
     const { status: authStatus, userId, sessionUserId } = useAuthState();
+    const lastHydratedUserIdRef = useRef<string | null>(null);
     const serverSubscription = useQuery(
         api.subscription.getCurrentSubscriptionStatus,
-        authStatus === "authenticated" && userId
-            ? { expected_user_id: userId }
-            : "skip"
+        authStatus === "authenticated" && userId ? { expected_user_id: userId } : "skip",
     );
-    const setCurrentSubscriptionUser = useSubscriptionStatusStore((state) => state.setCurrentUser);
-    const applyConvexSubscriptionStatus = useSubscriptionStatusStore(
-        (state) => state.applyConvexStatus
-    );
-    const hydrateSubscriptionForUser = useSubscriptionStatusStore((state) => state.hydrateForUser);
-    const clearPersistedSubscriptionStatus = useSubscriptionStatusStore(
-        (state) => state.clearPersistedStatus
-    );
-    const expireSubscriptionForUser = useSubscriptionStatusStore(
-        (state) => state.expireForUser
-    );
-    const subscriptionUserId = useSubscriptionStatusStore((state) => state.userId);
-    const subscriptionAccessExpiresAtMs = useSubscriptionStatusStore(
-        (state) => state.accessExpiresAtMs
-    );
-    const clearRevenueCatOffering = useRevenueCatOfferingStore((state) => state.clear);
-    const loadRevenueCatOffering = useRevenueCatOfferingStore((state) => state.loadForUser);
-    const setLinkedElsewhereUser = useRevenueCatOfferingStore(
-        (state) => state.setLinkedElsewhereUser
-    );
-    const identitySyncRequestId = useRevenueCatOfferingStore(
-        (state) => state.identitySyncRequestId
-    );
-    const receiptConflictUserIdRef = useRef<string | null>(null);
-    const syncedRevenueCatUserIdRef = useRef<string | null>(null);
-    const lastObservedRevenueCatFingerprintRef = useRef<string | null>(null);
-    const lastReconciledRevenueCatFingerprintRef = useRef<string | null>(null);
-    const revenueCatObservationVersionRef = useRef(0);
-    const revenueCatLogoutPromiseRef = useRef<Promise<unknown> | null>(null);
 
     useEffect(() => {
+        const store = useSubscriptionStatusStore.getState();
+
         if (authStatus === "checking") {
             if (sessionUserId) {
-                setCurrentSubscriptionUser(sessionUserId);
-                void hydrateSubscriptionForUser(sessionUserId);
+                store.setCurrentUser(sessionUserId);
+                if (lastHydratedUserIdRef.current !== sessionUserId) {
+                    lastHydratedUserIdRef.current = sessionUserId;
+                    void store.hydrateForUser(sessionUserId);
+                }
             }
             return;
         }
 
-        setCurrentSubscriptionUser(userId);
+        store.setCurrentUser(userId);
         if (userId) {
-            void hydrateSubscriptionForUser(userId);
+            if (lastHydratedUserIdRef.current !== userId) {
+                lastHydratedUserIdRef.current = userId;
+                void store.hydrateForUser(userId);
+            }
         } else {
-            clearPersistedSubscriptionStatus();
+            lastHydratedUserIdRef.current = null;
+            store.clearPersistedStatus();
         }
-    }, [
-        authStatus,
-        clearPersistedSubscriptionStatus,
-        hydrateSubscriptionForUser,
-        sessionUserId,
-        setCurrentSubscriptionUser,
-        userId,
-    ]);
+    }, [authStatus, sessionUserId, userId]);
 
     useEffect(() => {
-        if (
-            !userId ||
-            serverSubscription == null ||
-            serverSubscription.user_id !== userId
-        ) {
+        if (!userId || serverSubscription == null || serverSubscription.user_id !== userId) {
             return;
         }
 
-        applyConvexSubscriptionStatus(userId, {
+        useSubscriptionStatusStore.getState().applyConvexStatus(userId, {
             status: serverSubscription.status,
             accessExpiresAtMs:
                 typeof serverSubscription.access_expires_at_ms === "number"
                     ? serverSubscription.access_expires_at_ms
                     : null,
         });
-    }, [applyConvexSubscriptionStatus, serverSubscription, userId]);
+    }, [serverSubscription, userId]);
+}
+
+function useSubscriptionExpirationTimer() {
+    const subscriptionUserId = useSubscriptionStatusStore((state) => state.userId);
+    const subscriptionAccessExpiresAtMs = useSubscriptionStatusStore(
+        (state) => state.accessExpiresAtMs,
+    );
 
     useEffect(() => {
-        if (
-            !subscriptionUserId ||
-            typeof subscriptionAccessExpiresAtMs !== "number"
-        ) {
+        if (!subscriptionUserId || typeof subscriptionAccessExpiresAtMs !== "number") {
             return;
         }
 
@@ -118,13 +90,13 @@ export default function RevenueCatIdentitySync() {
             const remainingMs = expireAtMs - Date.now();
 
             if (remainingMs <= 0) {
-                expireSubscriptionForUser(subscriptionUserId);
+                useSubscriptionStatusStore.getState().expireForUser(subscriptionUserId);
                 return;
             }
 
             expirationTimeout = setTimeout(
                 scheduleExpiration,
-                Math.min(remainingMs, maximumExpirationTimerDelayMs)
+                Math.min(remainingMs, MAXIMUM_EXPIRATION_TIMER_DELAY_MS),
             );
         };
 
@@ -135,11 +107,23 @@ export default function RevenueCatIdentitySync() {
                 clearTimeout(expirationTimeout);
             }
         };
-    }, [
-        expireSubscriptionForUser,
-        subscriptionAccessExpiresAtMs,
-        subscriptionUserId,
-    ]);
+    }, [subscriptionAccessExpiresAtMs, subscriptionUserId]);
+}
+
+export default function RevenueCatIdentitySync() {
+    const { status: authStatus, userId } = useAuthState();
+    const identitySyncRequestId = useRevenueCatOfferingStore(
+        (state) => state.identitySyncRequestId,
+    );
+    const receiptConflictUserIdRef = useRef<string | null>(null);
+    const syncedRevenueCatUserIdRef = useRef<string | null>(null);
+    const lastObservedRevenueCatFingerprintRef = useRef<string | null>(null);
+    const lastReconciledRevenueCatFingerprintRef = useRef<string | null>(null);
+    const revenueCatObservationVersionRef = useRef(0);
+    const revenueCatLogoutPromiseRef = useRef<Promise<unknown> | null>(null);
+
+    useConvexSubscriptionSync();
+    useSubscriptionExpirationTimer();
 
     useEffect(() => {
         if (authStatus === "checking") {
@@ -147,14 +131,15 @@ export default function RevenueCatIdentitySync() {
         }
 
         setDesiredRevenueCatAppUserId(userId);
+        const offeringStore = useRevenueCatOfferingStore.getState();
 
         if (!isRevenueCatSupportedPlatform || !hasRevenueCatConfig()) {
-            clearRevenueCatOffering();
+            offeringStore.clear();
             return;
         }
 
         if (!userId) {
-            clearRevenueCatOffering();
+            offeringStore.clear();
             const previousRevenueCatUserId = syncedRevenueCatUserIdRef.current;
 
             receiptConflictUserIdRef.current = null;
@@ -166,7 +151,12 @@ export default function RevenueCatIdentitySync() {
             const previousLogoutPromise = revenueCatLogoutPromiseRef.current;
             const logoutPromise = (previousLogoutPromise ?? Promise.resolve())
                 .then(() => logOutRevenueCatIdentity(previousRevenueCatUserId))
-                .then(() => loadRevenueCatOffering(null))
+                .then(() => {
+                    if (getDesiredRevenueCatAppUserId() === null) {
+                        return useRevenueCatOfferingStore.getState().loadForUser(null);
+                    }
+                    return undefined;
+                })
                 .catch((error) => {
                     if (__DEV__) {
                         console.warn("RevenueCat identity logout failed", error);
@@ -186,19 +176,21 @@ export default function RevenueCatIdentitySync() {
         let isCustomerInfoListenerAttached = false;
         let expirationRefreshTimeout: ReturnType<typeof setTimeout> | null = null;
         let cancelRetryDelay: (() => void) | null = null;
+        let removeAppStateListener: (() => void) | null = null;
 
-        const waitForRetry = (delayMs: number) => new Promise<void>((resolve) => {
-            const timeout = setTimeout(() => {
-                cancelRetryDelay = null;
-                resolve();
-            }, delayMs);
+        const waitForRetry = (delayMs: number) =>
+            new Promise<void>((resolve) => {
+                const timeout = setTimeout(() => {
+                    cancelRetryDelay = null;
+                    resolve();
+                }, delayMs);
 
-            cancelRetryDelay = () => {
-                clearTimeout(timeout);
-                cancelRetryDelay = null;
-                resolve();
-            };
-        });
+                cancelRetryDelay = () => {
+                    clearTimeout(timeout);
+                    cancelRetryDelay = null;
+                    resolve();
+                };
+            });
 
         const clearExpirationRefresh = () => {
             if (expirationRefreshTimeout !== null) {
@@ -207,27 +199,42 @@ export default function RevenueCatIdentitySync() {
             }
         };
 
-        const scheduleExpirationRefresh = (customerInfo: CustomerInfo) => {
+        const scheduleExpirationRefresh = (
+            customerInfo: CustomerInfo,
+            expirationAtMs: number | null,
+        ) => {
             clearExpirationRefresh();
-            const expirationAtMs = getRevenueCatAccessExpirationAtMs(customerInfo);
-
             if (expirationAtMs === null) {
                 return;
             }
 
-            const remainingMs = expirationAtMs - Date.now();
-            const delayMs = Math.min(
-                Math.max(remainingMs + 250, 0),
-                maximumExpirationTimerDelayMs
-            );
-            expirationRefreshTimeout = setTimeout(() => {
-                expirationRefreshTimeout = null;
-                void refreshCustomerInfo(customerInfo).catch((error) => {
-                    if (__DEV__) {
-                        console.warn("RevenueCat expiration refresh failed", error);
+            const refreshAtMs = expirationAtMs + 250;
+
+            const scheduleNextCheck = () => {
+                const remainingMs = Math.max(refreshAtMs - Date.now(), 0);
+                const delayMs = Math.min(remainingMs, MAXIMUM_EXPIRATION_TIMER_DELAY_MS);
+                const isFinalTick = remainingMs <= MAXIMUM_EXPIRATION_TIMER_DELAY_MS;
+
+                expirationRefreshTimeout = setTimeout(() => {
+                    expirationRefreshTimeout = null;
+                    if (isCancelled) {
+                        return;
                     }
-                });
-            }, delayMs);
+
+                    if (!isFinalTick) {
+                        scheduleNextCheck();
+                        return;
+                    }
+
+                    void refreshCustomerInfo(customerInfo).catch((error) => {
+                        if (__DEV__) {
+                            console.warn("RevenueCat expiration refresh failed", error);
+                        }
+                    });
+                }, delayMs);
+            };
+
+            scheduleNextCheck();
         };
 
         const reconcileCustomerInfo = async (customerInfo: CustomerInfo, force = false) => {
@@ -240,10 +247,12 @@ export default function RevenueCatIdentitySync() {
                 return;
             }
 
-            const observedActive = hasActiveRevenueCatSubscription(customerInfo);
-            const fingerprint = getRevenueCatSubscriptionFingerprint(customerInfo);
-            const isNewObservation =
-                lastObservedRevenueCatFingerprintRef.current !== fingerprint;
+            const {
+                isActive: observedActive,
+                expirationAtMs,
+                fingerprint,
+            } = getRevenueCatSubscriptionState(customerInfo);
+            const isNewObservation = lastObservedRevenueCatFingerprintRef.current !== fingerprint;
 
             if (isNewObservation) {
                 lastObservedRevenueCatFingerprintRef.current = fingerprint;
@@ -251,7 +260,7 @@ export default function RevenueCatIdentitySync() {
             }
 
             const observationVersion = revenueCatObservationVersionRef.current;
-            scheduleExpirationRefresh(customerInfo);
+            scheduleExpirationRefresh(customerInfo, expirationAtMs);
 
             if (
                 !force &&
@@ -274,10 +283,7 @@ export default function RevenueCatIdentitySync() {
                 observationKey: fingerprint,
             });
 
-            if (
-                !isCancelled &&
-                revenueCatObservationVersionRef.current === observationVersion
-            ) {
+            if (!isCancelled && revenueCatObservationVersionRef.current === observationVersion) {
                 lastReconciledRevenueCatFingerprintRef.current = fingerprint;
             }
         };
@@ -286,13 +292,13 @@ export default function RevenueCatIdentitySync() {
             let customerInfo: CustomerInfo | null;
 
             try {
-                customerInfo = await runRevenueCatOperationForUser(
+                customerInfo = await runRevenueCatActionForUser(
                     userId,
                     async () => {
                         await Purchases.invalidateCustomerInfoCache();
                         return Purchases.getCustomerInfo();
                     },
-                    () => !isCancelled
+                    () => !isCancelled,
                 );
             } catch (error) {
                 if (fallbackCustomerInfo && !isCancelled) {
@@ -321,10 +327,9 @@ export default function RevenueCatIdentitySync() {
 
             for (let attempt = 0; !isCancelled; attempt += 1) {
                 try {
-                    const customerInfo = await runRevenueCatOperationForUser(
+                    const customerInfo = await getRevenueCatCustomerInfo(
                         userId,
-                        (currentCustomerInfo) => currentCustomerInfo,
-                        () => !isCancelled
+                        () => !isCancelled,
                     );
 
                     if (!customerInfo || isCancelled) {
@@ -332,53 +337,49 @@ export default function RevenueCatIdentitySync() {
                     }
 
                     receiptConflictUserIdRef.current = null;
-                    setLinkedElsewhereUser(null);
+                    useRevenueCatOfferingStore.getState().setLinkedElsewhereUser(null);
                     syncedRevenueCatUserIdRef.current = userId;
                     lastObservedRevenueCatFingerprintRef.current = null;
                     lastReconciledRevenueCatFingerprintRef.current = null;
                     revenueCatObservationVersionRef.current += 1;
 
-                    void loadRevenueCatOffering(userId);
+                    void useRevenueCatOfferingStore.getState().loadForUser(userId);
 
                     Purchases.addCustomerInfoUpdateListener(handleCustomerInfoUpdate);
                     isCustomerInfoListenerAttached = true;
 
-                    const appStateSubscription = AppState.addEventListener("change", (nextState) => {
-                        if (nextState === "active") {
-                            void refreshCustomerInfo().catch((error) => {
-                                if (__DEV__) {
-                                    console.warn("RevenueCat foreground refresh failed", error);
-                                }
-                            });
-                        }
-                    });
+                    const appStateSubscription = AppState.addEventListener(
+                        "change",
+                        (nextState) => {
+                            if (nextState === "active") {
+                                void refreshCustomerInfo().catch((error) => {
+                                    if (__DEV__) {
+                                        console.warn("RevenueCat foreground refresh failed", error);
+                                    }
+                                });
+                            }
+                        },
+                    );
+                    removeAppStateListener = () => appStateSubscription.remove();
 
                     void reconcileCustomerInfo(customerInfo, true).catch((error) => {
                         if (__DEV__) {
                             console.warn("RevenueCat subscription reconciliation failed", error);
                         }
                     });
-
-                    if (isCancelled) {
-                        appStateSubscription.remove();
-                    } else {
-                        removeAppStateListener = () => appStateSubscription.remove();
-                    }
                     return;
                 } catch (error) {
                     if (isCancelled) return;
 
                     if (isReceiptAlreadyInUseRevenueCatError(error)) {
                         receiptConflictUserIdRef.current = userId;
-                        setLinkedElsewhereUser(userId);
-                        lastObservedRevenueCatFingerprintRef.current = "inactive:none";
-                        lastReconciledRevenueCatFingerprintRef.current = null;
-                        revenueCatObservationVersionRef.current += 1;
-                        void loadRevenueCatOffering(userId);
+                        const store = useRevenueCatOfferingStore.getState();
+                        store.setLinkedElsewhereUser(userId);
+                        void store.loadForUser(userId);
                         return;
                     }
 
-                    const retryDelayMs = identitySyncRetryDelaysMs[attempt];
+                    const retryDelayMs = IDENTITY_SYNC_RETRY_DELAYS_MS[attempt];
                     if (typeof retryDelayMs !== "number") {
                         if (__DEV__) {
                             console.warn("RevenueCat identity sync failed after retries", error);
@@ -390,8 +391,6 @@ export default function RevenueCatIdentitySync() {
                 }
             }
         };
-
-        let removeAppStateListener: (() => void) | null = null;
 
         void syncRevenueCatIdentity();
 
@@ -405,14 +404,7 @@ export default function RevenueCatIdentitySync() {
                 Purchases.removeCustomerInfoUpdateListener(handleCustomerInfoUpdate);
             }
         };
-    }, [
-        authStatus,
-        clearRevenueCatOffering,
-        identitySyncRequestId,
-        loadRevenueCatOffering,
-        setLinkedElsewhereUser,
-        userId,
-    ]);
+    }, [authStatus, identitySyncRequestId, userId]);
 
     return null;
 }

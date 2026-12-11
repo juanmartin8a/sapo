@@ -1,72 +1,68 @@
-import * as Haptics from 'expo-haptics';
-import { Platform } from 'react-native';
+import * as Haptics from "expo-haptics";
+import { Platform } from "react-native";
 
-const reportHapticError = (error: unknown) => {
+function reportHapticError(error: unknown) {
     if (__DEV__) {
-        console.warn('Unable to trigger haptic feedback', error);
+        console.warn("Unable to trigger haptic feedback", error);
     }
-};
+}
 
-const trigger = (haptic: () => Promise<void>) => {
+function trigger(haptic: () => Promise<void>) {
     try {
-        void haptic().catch((error) => {
-            reportHapticError(error);
-        });
+        void haptic().catch(reportHapticError);
     } catch (error) {
         reportHapticError(error);
     }
-};
+}
 
-export const triggerSelectionHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Context_Click));
+function triggerPlatformHaptic(
+    androidHaptic: Haptics.AndroidHaptics,
+    iosHaptic: () => Promise<void>,
+) {
+    if (Platform.OS === "web") {
         return;
     }
 
-    trigger(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
-};
-
-export const triggerLightImpactHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press));
+    if (Platform.OS === "android") {
+        trigger(() => Haptics.performAndroidHapticsAsync(androidHaptic));
         return;
     }
 
-    trigger(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
-};
+    trigger(iosHaptic);
+}
 
-export const triggerMediumImpactHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press));
-        return;
-    }
+export function triggerSelectionHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Context_Click, () =>
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+    );
+}
 
-    trigger(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
-};
+export function triggerLightImpactHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Long_Press, () =>
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
+    );
+}
 
-export const triggerStrongImpactHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm));
-        return;
-    }
+export function triggerMediumImpactHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Long_Press, () =>
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy),
+    );
+}
 
-    trigger(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
-};
+export function triggerStrongImpactHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Confirm, () =>
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy),
+    );
+}
 
-export const triggerWarningHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject));
-        return;
-    }
+export function triggerWarningHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Reject, () =>
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
+    );
+}
 
-    trigger(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
-};
-
-export const triggerErrorHaptic = () => {
-    if (Platform.OS === 'android') {
-        trigger(() => Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Reject));
-        return;
-    }
-
-    trigger(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
-};
+export function triggerErrorHaptic() {
+    triggerPlatformHaptic(Haptics.AndroidHaptics.Reject, () =>
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
+    );
+}

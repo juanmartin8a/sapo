@@ -1,24 +1,15 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
-import type {
-    LocalModelStatus,
-    LocalTranslationModelId,
-} from "@/types/localModels";
+import type { LocalModelStatus, LocalTranslationModelId } from "@/types/localModels";
 import useLocalModelStore from "@/stores/localModelStore";
 
-const mockDownloadStart = jest.fn<(
-    modelId: LocalTranslationModelId
-) => Promise<LocalModelStatus>>();
+const mockDownloadStart =
+    jest.fn<(modelId: LocalTranslationModelId) => Promise<LocalModelStatus>>();
 const mockDownloadCancel = jest.fn<() => Promise<void>>();
-const mockDeleteLocalModel = jest.fn<(
-    modelId: LocalTranslationModelId
-) => Promise<void>>();
+const mockDeleteLocalModel = jest.fn<(modelId: LocalTranslationModelId) => Promise<void>>();
 
 jest.mock("@/lib/local-model", () => ({
-    createLocalModelDownload: jest.fn((
-        _onProgress: unknown,
-        modelId: LocalTranslationModelId
-    ) => ({
+    createLocalModelDownload: jest.fn((_onProgress: unknown, modelId: LocalTranslationModelId) => ({
         start: () => mockDownloadStart(modelId),
         cancel: () => mockDownloadCancel(),
     })),
@@ -30,10 +21,9 @@ jest.mock("@/lib/local-model", () => ({
 jest.mock("@/lib/local-translation", () => ({
     ensureLocalTranslationModelLoaded: jest.fn(),
     getLoadedLocalTranslationModelId: jest.fn(() => null),
-    runWithLocalTranslationModelReleased: jest.fn((
-        _modelId: LocalTranslationModelId,
-        operation: () => Promise<void>
-    ) => operation()),
+    runWithLocalTranslationModelReleased: jest.fn(
+        (_modelId: LocalTranslationModelId, operation: () => Promise<void>) => operation(),
+    ),
 }));
 
 const DOWNLOADING_MODEL_ID = "gemma4-e2b-it";
@@ -46,7 +36,7 @@ const downloadedStatus: LocalModelStatus = {
     availableBytes: 10_000_000_000,
 };
 
-const createDeferred = <Value,>() => {
+const createDeferred = <Value>() => {
     let resolve!: (value: Value) => void;
     const promise = new Promise<Value>((resolvePromise) => {
         resolve = resolvePromise;
@@ -116,12 +106,12 @@ describe("local model operation concurrency", () => {
         const deletePromise = useLocalModelStore.getState().deleteModel(DELETING_MODEL_ID);
 
         await expect(
-            useLocalModelStore.getState().startDownload(DELETING_MODEL_ID)
+            useLocalModelStore.getState().startDownload(DELETING_MODEL_ID),
         ).resolves.toBeNull();
         const downloadPromise = useLocalModelStore.getState().startDownload(DOWNLOADING_MODEL_ID);
 
         await expect(
-            useLocalModelStore.getState().startDownload(DELETING_MODEL_ID)
+            useLocalModelStore.getState().startDownload(DELETING_MODEL_ID),
         ).resolves.toBeNull();
         await useLocalModelStore.getState().deleteModel(DELETING_MODEL_ID);
 
@@ -135,5 +125,19 @@ describe("local model operation concurrency", () => {
 
         download.resolve(downloadedStatus);
         await downloadPromise;
+    });
+
+    it("never marks isLoaded true when both selectedModelId and loadedModelId are null", async () => {
+        await useLocalModelStore.getState().setDownloadedModelIds([]);
+
+        expect(useLocalModelStore.getState()).toMatchObject({
+            selectedModelId: null,
+            loadedModelId: null,
+            isDownloaded: false,
+            isLoaded: false,
+        });
+
+        await useLocalModelStore.getState().loadModel();
+        expect(useLocalModelStore.getState().isLoaded).toBe(false);
     });
 });

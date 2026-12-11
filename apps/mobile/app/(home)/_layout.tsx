@@ -10,7 +10,12 @@ export const unstable_settings = {
 export default function HomeLayout() {
     const { colors, settingsColors } = useAppTheme();
     return (
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+        <Stack
+            screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: colors.background },
+            }}
+        >
             <Stack.Screen
                 name={APP_ROUTE_NAMES.SETTINGS_MODAL}
                 options={{

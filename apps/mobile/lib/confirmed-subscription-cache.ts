@@ -1,8 +1,4 @@
-import {
-    deleteSecureStorageItem,
-    getSecureStorageItem,
-    setSecureStorageItem,
-} from "@/lib/secure-storage";
+import { createSecureJsonCache } from "@/lib/secure-storage";
 
 const CONFIRMED_SUBSCRIPTION_CACHE_KEY = "sapo.confirmed-subscription.v1";
 const CACHE_VERSION = 1;
@@ -20,7 +16,7 @@ type StoredConfirmedSubscriptionSnapshot = ConfirmedSubscriptionSnapshot & {
 };
 
 export function parseConfirmedSubscriptionSnapshot(
-    value: unknown
+    value: unknown,
 ): StoredConfirmedSubscriptionSnapshot | null {
     if (!value || typeof value !== "object") {
         return null;
@@ -53,61 +49,37 @@ export function parseConfirmedSubscriptionSnapshot(
     };
 }
 
+const cache = createSecureJsonCache<
+    StoredConfirmedSubscriptionSnapshot,
+    ConfirmedSubscriptionSnapshot
+>({
+    key: CONFIRMED_SUBSCRIPTION_CACHE_KEY,
+    label: "confirmed subscription state",
+    parse: parseConfirmedSubscriptionSnapshot,
+    serialize: (snapshot) => ({ version: CACHE_VERSION, ...snapshot }),
+});
+
 export async function loadConfirmedSubscriptionSnapshot(
     userId: string,
-    nowMs = Date.now()
+    nowMs = Date.now(),
 ): Promise<ConfirmedSubscriptionSnapshot | null> {
-    try {
-        const storedValue = await getSecureStorageItem(CONFIRMED_SUBSCRIPTION_CACHE_KEY);
-        if (!storedValue) {
-            return null;
-        }
-
-        const snapshot = parseConfirmedSubscriptionSnapshot(JSON.parse(storedValue));
-        if (!snapshot || snapshot.userId !== userId) {
-            return null;
-        }
-
-        if (
-            snapshot.status === "active" &&
-            (nowMs >= snapshot.accessExpiresAtMs! ||
-                nowMs + CLOCK_ROLLBACK_TOLERANCE_MS < snapshot.confirmedAtMs)
-        ) {
-            return null;
-        }
-
-        const { version: _version, ...confirmedSnapshot } = snapshot;
-        return confirmedSnapshot;
-    } catch (error) {
-        if (__DEV__) {
-            console.warn("Failed to load confirmed subscription state", error);
-        }
+    const snapshot = await cache.load();
+    if (!snapshot || snapshot.userId !== userId) {
         return null;
     }
+
+    if (
+        snapshot.status === "active" &&
+        (snapshot.accessExpiresAtMs === null ||
+            nowMs >= snapshot.accessExpiresAtMs ||
+            nowMs + CLOCK_ROLLBACK_TOLERANCE_MS < snapshot.confirmedAtMs)
+    ) {
+        return null;
+    }
+
+    const { version: _version, ...confirmedSnapshot } = snapshot;
+    return confirmedSnapshot;
 }
 
-export function persistConfirmedSubscriptionSnapshot(
-    snapshot: ConfirmedSubscriptionSnapshot
-): Promise<void> {
-    const storedSnapshot: StoredConfirmedSubscriptionSnapshot = {
-        version: CACHE_VERSION,
-        ...snapshot,
-    };
-
-    return setSecureStorageItem(
-        CONFIRMED_SUBSCRIPTION_CACHE_KEY,
-        JSON.stringify(storedSnapshot)
-    ).catch((error) => {
-        if (__DEV__) {
-            console.warn("Failed to persist confirmed subscription state", error);
-        }
-    });
-}
-
-export function clearConfirmedSubscriptionSnapshot(): Promise<void> {
-    return deleteSecureStorageItem(CONFIRMED_SUBSCRIPTION_CACHE_KEY).catch((error) => {
-        if (__DEV__) {
-            console.warn("Failed to clear confirmed subscription state", error);
-        }
-    });
-}
+export const persistConfirmedSubscriptionSnapshot = cache.persist;
+export const clearConfirmedSubscriptionSnapshot = cache.clear;

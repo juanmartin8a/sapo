@@ -38,7 +38,9 @@ describe("subscription status store", () => {
         });
     });
 
-    afterEach(() => { jest.restoreAllMocks(); });
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
 
     it("rejects an active update arriving at its deadline", () => {
         const store = useSubscriptionStatusStore.getState();
@@ -167,6 +169,27 @@ describe("subscription status store", () => {
             status: "active",
             hasActiveSubscription: true,
             accessExpiresAtMs: 10_000,
+        });
+    });
+
+    it("preserves live activating status when hydrating cached access for an unresolved user", async () => {
+        jest.mocked(loadConfirmedSubscriptionSnapshot).mockResolvedValueOnce({
+            userId: "user-a",
+            status: "inactive",
+            accessExpiresAtMs: null,
+            confirmedAtMs: 5_000,
+        });
+        const store = useSubscriptionStatusStore.getState();
+
+        store.setCurrentUser("user-a");
+        store.applyConvexStatus("user-a", activatingSubscription);
+        await store.hydrateForUser("user-a");
+
+        expect(useSubscriptionStatusStore.getState()).toMatchObject({
+            userId: "user-a",
+            status: "activating",
+            hasActiveSubscription: false,
+            accessExpiresAtMs: null,
         });
     });
 

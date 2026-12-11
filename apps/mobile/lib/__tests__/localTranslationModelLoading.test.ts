@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 type MockEngine = {
     close: jest.MockedFunction<() => void>;
-    loadModel: jest.MockedFunction<(
-        modelPath: string,
-        config?: { forceLoad?: boolean }
-    ) => Promise<void>>;
+    loadModel: jest.MockedFunction<
+        (modelPath: string, config?: { forceLoad?: boolean }) => Promise<void>
+    >;
 };
 
 type PendingLoad = {
@@ -24,16 +23,15 @@ const mockCreateLLM = jest.fn(() => {
     });
     const engine: MockEngine = {
         close: jest.fn(),
-        loadModel: jest.fn<(
-            modelPath: string,
-            config?: { forceLoad?: boolean }
-        ) => Promise<void>>((modelPath: string) => {
-            const pendingLoad = mockPendingLoads.find((item) => item.engine === engine);
-            if (pendingLoad) {
-                pendingLoad.modelPath = modelPath;
-            }
-            return loadPromise;
-        }),
+        loadModel: jest.fn<(modelPath: string, config?: { forceLoad?: boolean }) => Promise<void>>(
+            (modelPath: string) => {
+                const pendingLoad = mockPendingLoads.find((item) => item.engine === engine);
+                if (pendingLoad) {
+                    pendingLoad.modelPath = modelPath;
+                }
+                return loadPromise;
+            },
+        ),
     };
 
     mockPendingLoads.push({
@@ -46,9 +44,8 @@ const mockCreateLLM = jest.fn(() => {
 
 jest.mock("@/lib/local-model.native", () => ({
     getLocalModelFileUri: (modelId: string) => `file:///models/${modelId}.litertlm`,
-    getSelectedLocalTranslationModel: () => (
-        mockSelectedModelId ? { id: mockSelectedModelId } : null
-    ),
+    getSelectedLocalTranslationModel: () =>
+        mockSelectedModelId ? { id: mockSelectedModelId } : null,
     isLocalModelDownloaded: async () => true,
     isLocalModelSupported: () => true,
 }));
@@ -106,11 +103,11 @@ describe("local translation model loading", () => {
         expect(mockPendingLoads[1].modelPath).toContain("gemma4-e4b-it");
         expect(firstLoad.engine.loadModel).toHaveBeenCalledWith(
             expect.any(String),
-            expect.objectContaining({ forceLoad: true })
+            expect.objectContaining({ forceLoad: true }),
         );
         expect(mockPendingLoads[1].engine.loadModel).toHaveBeenCalledWith(
             expect.any(String),
-            expect.objectContaining({ forceLoad: true })
+            expect.objectContaining({ forceLoad: true }),
         );
 
         mockPendingLoads[1].resolve();
@@ -147,7 +144,7 @@ describe("local translation model loading", () => {
         });
         const exclusiveOperation = modelClient.runWithLocalTranslationModelReleased(
             "gemma4-e2b-it",
-            () => operationWait
+            () => operationWait,
         );
 
         firstLoad.resolve();

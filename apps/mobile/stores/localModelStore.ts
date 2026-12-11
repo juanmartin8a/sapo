@@ -8,7 +8,7 @@ import {
     DEFAULT_LOCAL_TRANSLATION_MODEL_ID,
     LOCAL_TRANSLATION_MODELS,
     getLocalTranslationModelById,
-} from "@/constants/localModelCatalog";
+} from "@/constants/localModels";
 import type {
     LocalModelDownloadProgress,
     LocalModelStatus,
@@ -22,7 +22,7 @@ import {
 } from "@/lib/local-translation";
 import { create } from "zustand";
 
-interface LocalModelStoreState {
+type LocalModelStoreState = {
     selectedModelId: SelectedLocalTranslationModelId;
     downloadedModelIds: LocalTranslationModelId[];
     downloadProgressByModelId: Partial<Record<LocalTranslationModelId, LocalModelDownloadProgress>>;
@@ -45,7 +45,7 @@ interface LocalModelStoreState {
     startDownload: (modelId: LocalTranslationModelId) => Promise<LocalModelStatus | null>;
     loadModel: () => Promise<void>;
     setEnabled: (isEnabled: boolean) => void;
-}
+};
 
 let activeDownload: ReturnType<typeof createLocalModelDownload> | null = null;
 let activeDownloadPromise: Promise<LocalModelStatus> | null = null;
@@ -56,25 +56,47 @@ let modelLoadRequestId = 0;
 
 const getDownloadedModelIds = async () => {
     const downloadStatuses = await Promise.all(
-        LOCAL_TRANSLATION_MODELS.map(async (model) => [model.id, await isLocalModelDownloaded(model.id)] as const)
+        LOCAL_TRANSLATION_MODELS.map(
+            async (model) => [model.id, await isLocalModelDownloaded(model.id)] as const,
+        ),
     );
 
-    return downloadStatuses
-        .filter(([, isDownloaded]) => isDownloaded)
-        .map(([modelId]) => modelId);
+    return downloadStatuses.filter(([, isDownloaded]) => isDownloaded).map(([modelId]) => modelId);
+};
+
+const isModelLoaded = (
+    loadedModelId: SelectedLocalTranslationModelId,
+    selectedModelId: SelectedLocalTranslationModelId,
+) => selectedModelId !== null && loadedModelId === selectedModelId;
+
+const omitProgressForModel = (
+    progressByModelId: Partial<Record<LocalTranslationModelId, LocalModelDownloadProgress>>,
+    modelId: LocalTranslationModelId,
+) => {
+    if (!(modelId in progressByModelId)) {
+        return progressByModelId;
+    }
+
+    const nextProgress = { ...progressByModelId };
+    delete nextProgress[modelId];
+    return nextProgress;
 };
 
 const getSelectionState = (
     downloadedModelIds: LocalTranslationModelId[],
     selectedModelId: SelectedLocalTranslationModelId,
-    hasUserSelectedModel: boolean
+    hasUserSelectedModel: boolean,
 ) => {
     if (downloadedModelIds.length === 0) {
         return { selectedModelId: null, hasUserSelectedModel: false, isDownloaded: false };
     }
 
     if (downloadedModelIds.length === 1) {
-        return { selectedModelId: downloadedModelIds[0], hasUserSelectedModel: false, isDownloaded: true };
+        return {
+            selectedModelId: downloadedModelIds[0],
+            hasUserSelectedModel: false,
+            isDownloaded: true,
+        };
     }
 
     if (hasUserSelectedModel && selectedModelId && downloadedModelIds.includes(selectedModelId)) {
@@ -110,12 +132,11 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         if (activeDownload === download) {
             activeDownload = null;
             activeDownloadPromise = null;
+            set({
+                downloadProgressByModelId: {},
+                downloadingModelId: null,
+            });
         }
-
-        set({
-            downloadProgressByModelId: {},
-            downloadingModelId: null,
-        });
     },
     deleteModel: async (modelId) => {
         const { deletingModelId, downloadingModelId } = get();
@@ -131,13 +152,13 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
             });
 
             const downloadedModelIds = get().downloadedModelIds.filter(
-                (downloadedModelId) => downloadedModelId !== modelId
+                (downloadedModelId) => downloadedModelId !== modelId,
             );
             await get().setDownloadedModelIds(downloadedModelIds);
             const nextLoadedModelId = getLoadedLocalTranslationModelId();
             set((state) => ({
                 loadedModelId: nextLoadedModelId,
-                isLoaded: nextLoadedModelId === state.selectedModelId,
+                isLoaded: isModelLoaded(nextLoadedModelId, state.selectedModelId),
             }));
         } finally {
             if (get().deletingModelId === modelId) {
@@ -153,23 +174,25 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         }
 
         const requestId = ++selectionRequestId;
-        activeStatusOperationCount += 1;
         setSelectedLocalTranslationModelId(modelId);
-        set({
-            selectedModelId: modelId,
-            hasUserSelectedModel: true,
-            isLoaded: get().loadedModelId === modelId,
-            isRefreshing: true,
-        });
 
         if (!modelId) {
-            activeStatusOperationCount -= 1;
             set({
+                selectedModelId: null,
+                hasUserSelectedModel: true,
                 isDownloaded: false,
-                isRefreshing: activeStatusOperationCount > 0,
+                isLoaded: false,
             });
             return;
         }
+
+        activeStatusOperationCount += 1;
+        set((state) => ({
+            selectedModelId: modelId,
+            hasUserSelectedModel: true,
+            isLoaded: isModelLoaded(state.loadedModelId, modelId),
+            isRefreshing: true,
+        }));
 
         try {
             const isDownloaded = await isLocalModelDownloaded(modelId);
@@ -179,9 +202,10 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
             }
 
             set((state) => ({
-                downloadedModelIds: isDownloaded && !state.downloadedModelIds.includes(modelId)
-                    ? [...state.downloadedModelIds, modelId]
-                    : state.downloadedModelIds,
+                downloadedModelIds:
+                    isDownloaded && !state.downloadedModelIds.includes(modelId)
+                        ? [...state.downloadedModelIds, modelId]
+                        : state.downloadedModelIds,
                 isDownloaded,
             }));
         } finally {
@@ -200,22 +224,8 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         const refreshPromise = (async () => {
             try {
                 const downloadedModelIds = await getDownloadedModelIds();
-                const { selectedModelId, hasUserSelectedModel } = get();
-                const selectionState = getSelectionState(downloadedModelIds, selectedModelId, hasUserSelectedModel);
-                const didSelectionChange = selectionState.selectedModelId !== selectedModelId;
-
-                if (didSelectionChange) {
-                    selectionRequestId += 1;
-                    setSelectedLocalTranslationModelId(selectionState.selectedModelId);
-                }
-
-                set((state) => ({
-                    ...selectionState,
-                    downloadedModelIds,
-                    isLoaded: state.loadedModelId === selectionState.selectedModelId,
-                }));
-
-                return selectionState.isDownloaded;
+                await get().setDownloadedModelIds(downloadedModelIds);
+                return get().isDownloaded;
             } finally {
                 activeStatusOperationCount = Math.max(0, activeStatusOperationCount - 1);
                 set({ isRefreshing: activeStatusOperationCount > 0 });
@@ -234,7 +244,11 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
     },
     setDownloadedModelIds: async (downloadedModelIds) => {
         const { selectedModelId, hasUserSelectedModel } = get();
-        const selectionState = getSelectionState(downloadedModelIds, selectedModelId, hasUserSelectedModel);
+        const selectionState = getSelectionState(
+            downloadedModelIds,
+            selectedModelId,
+            hasUserSelectedModel,
+        );
         const didSelectionChange = selectionState.selectedModelId !== selectedModelId;
 
         if (didSelectionChange) {
@@ -245,14 +259,14 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         set((state) => ({
             ...selectionState,
             downloadedModelIds,
-            isLoaded: state.loadedModelId === selectionState.selectedModelId,
+            isLoaded: isModelLoaded(state.loadedModelId, selectionState.selectedModelId),
         }));
     },
     setLoaded: (isLoaded) => {
         const loadedModelId = isLoaded ? getLoadedLocalTranslationModelId() : null;
         set((state) => ({
             loadedModelId,
-            isLoaded: isLoaded && loadedModelId === state.selectedModelId,
+            isLoaded: isLoaded && isModelLoaded(loadedModelId, state.selectedModelId),
         }));
     },
     startDownload: async (modelId) => {
@@ -270,6 +284,10 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         let lastProgressUpdateTime = 0;
         let lastProgressPhase: LocalModelDownloadProgress["phase"] | null = null;
         const download = createLocalModelDownload((progress) => {
+            if (activeDownload !== download) {
+                return;
+            }
+
             const now = Date.now();
 
             if (
@@ -307,21 +325,23 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
         const downloadPromise = (async () => {
             try {
                 const nextStatus = await download.start();
-                await get().setDownloadedModelIds(Array.from(new Set([...get().downloadedModelIds, modelId])));
+                await get().setDownloadedModelIds(
+                    Array.from(new Set([...get().downloadedModelIds, modelId])),
+                );
                 set((state) => ({
-                    downloadProgressByModelId: {
-                        ...state.downloadProgressByModelId,
-                        [modelId]: undefined,
-                    },
+                    downloadProgressByModelId: omitProgressForModel(
+                        state.downloadProgressByModelId,
+                        modelId,
+                    ),
                 }));
 
                 return nextStatus;
             } catch (error) {
                 set((state) => ({
-                    downloadProgressByModelId: {
-                        ...state.downloadProgressByModelId,
-                        [modelId]: undefined,
-                    },
+                    downloadProgressByModelId: omitProgressForModel(
+                        state.downloadProgressByModelId,
+                        modelId,
+                    ),
                 }));
                 throw error;
             } finally {
@@ -346,18 +366,17 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
             isLoading,
             loadingModelId,
         } = get();
-        const isSelectedModelLoaded = selectedModelId === loadedModelId;
+
+        if (!selectedModelId || !isDownloaded) {
+            set({ isLoaded: false });
+            return;
+        }
 
         if (
             deletingModelId ||
             (isLoading && loadingModelId === selectedModelId) ||
-            isSelectedModelLoaded
+            isModelLoaded(loadedModelId, selectedModelId)
         ) {
-            return;
-        }
-
-        if (!selectedModelId || !isDownloaded) {
-            set({ isLoaded: false });
             return;
         }
 
@@ -372,23 +391,24 @@ const useLocalModelStore = create<LocalModelStoreState>((set, get) => ({
             }
 
             const nextLoadedModelId = getLoadedLocalTranslationModelId();
-            set({
+            set((state) => ({
                 loadedModelId: nextLoadedModelId,
-                isLoaded: nextLoadedModelId === get().selectedModelId,
+                isLoaded: isModelLoaded(nextLoadedModelId, state.selectedModelId),
                 isLoading: false,
                 loadingModelId: null,
-            });
+            }));
         } catch (error) {
             if (modelLoadRequestId !== requestId) {
                 return;
             }
 
-            set({
-                loadedModelId: getLoadedLocalTranslationModelId(),
-                isLoaded: false,
+            const nextLoadedModelId = getLoadedLocalTranslationModelId();
+            set((state) => ({
+                loadedModelId: nextLoadedModelId,
+                isLoaded: isModelLoaded(nextLoadedModelId, state.selectedModelId),
                 isLoading: false,
                 loadingModelId: null,
-            });
+            }));
             throw error;
         }
     },

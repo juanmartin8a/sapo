@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Alert, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { Pressable } from "react-native-gesture-handler";
 import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 
@@ -24,27 +24,26 @@ type TranslateButtonProps = {
     pagerProgress: SharedValue<number>;
 };
 
-const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
+export default function TranslateButton({ pagerProgress }: TranslateButtonProps) {
     const { colors, scheme } = useAppTheme();
     const translateButtonState = useTranslateButtonStore((state) => state.state);
     const lastInput = useTranslationStore((state) => state.lastInput);
     const singleScreen = usePagerStore((state) => state.singleScreen);
-    const inputMatchesLastTranslation = useTranslationInputStore((state) =>
-        lastInput !== null && state.text === lastInput
+    const inputMatchesLastTranslation = useTranslationInputStore(
+        (state) => singleScreen && lastInput !== null && state.text === lastInput,
     );
     const hasText = useTranslationInputStore((state) => state.hasText);
     const { hasActiveSubscription, onlineAccessBlockReason } = useSubscriptionAccess();
     const showSubscriptionPrompt = useSubscriptionPrompt();
 
-    const goToPage = usePagerStore((state) => state.goToPage);
     const operation = useTransformationOperationStore((state) => state.operation);
-    const translateThenRespell = useTransformationOperationStore((state) => state.translateThenRespell);
+    const translateThenRespell = useTransformationOperationStore(
+        (state) => state.translateThenRespell,
+    );
     const onlineAction = getOnlineAction(operation, translateThenRespell);
     const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled);
-    const isLocalTranslation = operation === 'translate' && isLocalModelEnabled;
+    const isLocalTranslation = operation === "translate" && isLocalModelEnabled;
 
-    const sendMessage = useTranslationStore((state) => state.sendMessage);
-    const stopStream = useTranslationStore((state) => state.stopStream);
     const arrowAnimatedStyle = useAnimatedStyle(() => ({
         opacity: singleScreen ? (inputMatchesLastTranslation ? 0 : 1) : 1 - pagerProgress.get(),
     }));
@@ -52,24 +51,25 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
         opacity: singleScreen ? (inputMatchesLastTranslation ? 1 : 0) : pagerProgress.get(),
     }));
 
-    const next = useCallback(() => {
-        if (translateButtonState === 'loading') {
+    const handlePress = useCallback(() => {
+        if (translateButtonState === "loading") {
             return;
         }
 
-        if (translateButtonState === 'stop') {
-            stopStream();
-            goToPage(1);
+        if (translateButtonState === "stop") {
+            useTranslationStore.getState().stopStream();
+            usePagerStore.getState().goToPage(1);
             return;
         }
 
-        if (translateButtonState !== 'repeat' && !hasText) {
+        if (translateButtonState !== "repeat" && !hasText) {
             return;
         }
 
-        const input = translateButtonState === 'repeat'
-            ? lastInput
-            : useTranslationInputStore.getState().text;
+        const input =
+            translateButtonState === "repeat"
+                ? lastInput
+                : useTranslationInputStore.getState().text;
         if (!input) {
             return;
         }
@@ -84,63 +84,97 @@ const TranslateButton = ({ pagerProgress }: TranslateButtonProps) => {
         if (inputLimit !== null && getCharacterCount(input) > inputLimit) {
             Alert.alert(
                 "Input limit exceeded",
-                `Shorten the input to ${inputLimit} characters before continuing.`
+                `Shorten the input to ${inputLimit} characters before continuing.`,
             );
             return;
         }
 
         triggerMediumImpactHaptic();
-
-        void sendMessage(input);
+        void useTranslationStore.getState().sendMessage(input);
     }, [
-        goToPage, hasActiveSubscription, hasText, isLocalTranslation, lastInput, onlineAccessBlockReason,
-        onlineAction, operation, sendMessage, showSubscriptionPrompt, stopStream, translateButtonState,
+        hasActiveSubscription,
+        hasText,
+        isLocalTranslation,
+        lastInput,
+        onlineAccessBlockReason,
+        onlineAction,
+        operation,
+        showSubscriptionPrompt,
+        translateButtonState,
     ]);
 
-    const actionLabel = operation === 'translate'
-        ? "Translate"
-        : translateThenRespell ? "translate & respell" : "Respell";
-    const isRepeat = translateButtonState === 'repeat' || (singleScreen && inputMatchesLastTranslation);
-    const repeatLabel = operation === 'translate'
-        ? "Repeat translation"
-        : translateThenRespell ? "Repeat translate & respell" : "Repeat respelling";
+    const actionLabel =
+        operation === "translate"
+            ? "Translate"
+            : translateThenRespell
+              ? "translate & respell"
+              : "Respell";
+    const isRepeat = translateButtonState === "repeat" || inputMatchesLastTranslation;
+    const repeatLabel =
+        operation === "translate"
+            ? "Repeat translation"
+            : translateThenRespell
+              ? "Repeat translate & respell"
+              : "Repeat respelling";
 
     return (
         <Pressable
             accessibilityRole="button"
-            accessibilityLabel={translateButtonState === 'stop'
-                ? "Stop request"
-                : isRepeat ? repeatLabel : actionLabel}
-            onPress={next}
+            accessibilityLabel={
+                translateButtonState === "stop"
+                    ? "Stop request"
+                    : isRepeat
+                      ? repeatLabel
+                      : actionLabel
+            }
+            onPress={handlePress}
             disabled={
-                translateButtonState === 'loading' ||
-                (translateButtonState === 'next' && !hasText) ||
-                (translateButtonState === 'repeat' && lastInput === null)
+                translateButtonState === "loading" ||
+                (translateButtonState === "next" && !hasText) ||
+                (translateButtonState === "repeat" && lastInput === null)
             }
         >
-            <View style={{ padding: 6 }}>
-                {(translateButtonState === 'next' || translateButtonState === 'repeat') && (
-                    <View style={{ position: 'relative', width: 32, height: 32 }}>
-                        <Animated.View style={[{ position: 'absolute' }, arrowAnimatedStyle]}>
+            <View style={styles.buttonContent}>
+                {translateButtonState === "next" || translateButtonState === "repeat" ? (
+                    <View style={styles.iconStack}>
+                        <Animated.View style={[styles.iconLayer, arrowAnimatedStyle]}>
                             <ArrowRightIcon
-                                style={{ opacity: hasText ? 1.0 : scheme === 'dark' ? 0.55 : 0.35 }}
+                                style={{
+                                    opacity: hasText ? 1.0 : scheme === "dark" ? 0.55 : 0.35,
+                                }}
                                 width={32}
                                 height={32}
                                 stroke={colors.text}
                             />
                         </Animated.View>
-                        {lastInput !== null && (
-                            <Animated.View style={[{ position: 'absolute' }, repeatAnimatedStyle]}>
+                        {lastInput !== null ? (
+                            <Animated.View style={[styles.iconLayer, repeatAnimatedStyle]}>
                                 <RepeatIcon width={32} height={32} stroke={colors.text} />
                             </Animated.View>
-                        )}
+                        ) : null}
                     </View>
-                )}
-                {translateButtonState === 'loading' && <MoreHorizontalIcon width={24} height={24} stroke={colors.text} />}
-                {translateButtonState === 'stop' && <SquareIcon width={18} height={18} stroke={colors.text} fill={colors.text} />}
+                ) : null}
+                {translateButtonState === "loading" ? (
+                    <MoreHorizontalIcon width={24} height={24} stroke={colors.text} />
+                ) : null}
+                {translateButtonState === "stop" ? (
+                    <SquareIcon width={18} height={18} stroke={colors.text} fill={colors.text} />
+                ) : null}
             </View>
         </Pressable>
-    )
+    );
 }
 
-export default TranslateButton;
+const styles = StyleSheet.create({
+    buttonContent: {
+        padding: 6,
+    },
+    iconStack: {
+        position: "relative",
+        width: 32,
+        height: 32,
+    },
+    iconLayer: {
+        position: "absolute",
+    },
+});

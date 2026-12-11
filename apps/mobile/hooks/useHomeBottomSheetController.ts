@@ -17,6 +17,7 @@ export default function useHomeBottomSheetController(sheetKey: HomeBottomSheetKe
                 state.bottomSheetToOpen === sheetKey &&
                 state.loading
             ) {
+                isClosed.current = false;
                 sheetRef.current?.snapToIndex(0);
             } else if (
                 state.bottomSheet === sheetKey &&
@@ -38,37 +39,42 @@ export default function useHomeBottomSheetController(sheetKey: HomeBottomSheetKe
 
     const handleSheetClose = useCallback(() => {
         isClosed.current = true;
+        const { bottomSheet, bottomSheetToOpen } = useHomeBottomSheetStore.getState();
 
         if (!didReachInitialSnap.current) {
-            useHomeBottomSheetStore.getState().bottomSheetClosed(true);
+            if (bottomSheet === sheetKey || bottomSheetToOpen === sheetKey) {
+                useHomeBottomSheetStore.getState().bottomSheetClosed(true);
+            }
             return;
         }
 
         didReachInitialSnap.current = false;
-        const { bottomSheet, bottomSheetToOpen } = useHomeBottomSheetStore.getState();
 
         if (bottomSheet === sheetKey && bottomSheetToOpen !== sheetKey) {
             useHomeBottomSheetStore.getState().bottomSheetClosed();
         }
     }, [sheetKey]);
 
-    const handleSheetChange = useCallback((index: number) => {
-        if (index < 0) {
-            return;
-        }
+    const handleSheetChange = useCallback(
+        (index: number) => {
+            if (index < 0) {
+                return;
+            }
 
-        didReachInitialSnap.current = true;
-        isClosed.current = false;
-        const { bottomSheet, bottomSheetToOpen, loading } = useHomeBottomSheetStore.getState();
+            didReachInitialSnap.current = true;
+            isClosed.current = false;
+            const { bottomSheet, bottomSheetToOpen, loading } = useHomeBottomSheetStore.getState();
 
-        if (
-            (bottomSheet === sheetKey || bottomSheet === undefined) &&
-            bottomSheetToOpen === sheetKey &&
-            loading
-        ) {
-            useHomeBottomSheetStore.getState().bottomSheetOpened();
-        }
-    }, [sheetKey]);
+            if (
+                (bottomSheet === sheetKey || bottomSheet === undefined) &&
+                bottomSheetToOpen === sheetKey &&
+                loading
+            ) {
+                useHomeBottomSheetStore.getState().bottomSheetOpened();
+            }
+        },
+        [sheetKey],
+    );
 
     return { sheetRef, handleSheetClose, handleSheetChange };
 }

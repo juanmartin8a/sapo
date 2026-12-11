@@ -1,8 +1,4 @@
-import {
-    deleteSecureStorageItem,
-    getSecureStorageItem,
-    setSecureStorageItem,
-} from "@/lib/secure-storage";
+import { createSecureJsonCache } from "@/lib/secure-storage";
 
 const CONFIRMED_USER_CACHE_KEY = "sapo.confirmed-user.v1";
 const CACHE_VERSION = 1;
@@ -32,53 +28,31 @@ export function parseConfirmedUserSnapshot(value: unknown): StoredConfirmedUserS
         return null;
     }
 
-    return snapshot as StoredConfirmedUserSnapshot;
+    return {
+        version: CACHE_VERSION,
+        userId: snapshot.userId,
+        email: snapshot.email,
+    };
 }
+
+const cache = createSecureJsonCache<StoredConfirmedUserSnapshot, ConfirmedUserSnapshot>({
+    key: CONFIRMED_USER_CACHE_KEY,
+    label: "confirmed user",
+    parse: parseConfirmedUserSnapshot,
+    serialize: (snapshot) => ({ version: CACHE_VERSION, ...snapshot }),
+});
 
 export async function loadConfirmedUserSnapshot(
-    userId: string
+    userId: string,
 ): Promise<ConfirmedUserSnapshot | null> {
-    try {
-        const storedValue = await getSecureStorageItem(CONFIRMED_USER_CACHE_KEY);
-        if (!storedValue) {
-            return null;
-        }
-
-        const snapshot = parseConfirmedUserSnapshot(JSON.parse(storedValue));
-        if (!snapshot || snapshot.userId !== userId) {
-            return null;
-        }
-
-        const { version: _version, ...confirmedUser } = snapshot;
-        return confirmedUser;
-    } catch (error) {
-        if (__DEV__) {
-            console.warn("Failed to load confirmed user", error);
-        }
+    const snapshot = await cache.load();
+    if (!snapshot || snapshot.userId !== userId) {
         return null;
     }
+
+    const { version: _version, ...confirmedUser } = snapshot;
+    return confirmedUser;
 }
 
-export function persistConfirmedUserSnapshot(snapshot: ConfirmedUserSnapshot): Promise<void> {
-    const storedSnapshot: StoredConfirmedUserSnapshot = {
-        version: CACHE_VERSION,
-        ...snapshot,
-    };
-
-    return setSecureStorageItem(
-        CONFIRMED_USER_CACHE_KEY,
-        JSON.stringify(storedSnapshot)
-    ).catch((error) => {
-        if (__DEV__) {
-            console.warn("Failed to persist confirmed user", error);
-        }
-    });
-}
-
-export function clearConfirmedUserSnapshot(): Promise<void> {
-    return deleteSecureStorageItem(CONFIRMED_USER_CACHE_KEY).catch((error) => {
-        if (__DEV__) {
-            console.warn("Failed to clear confirmed user", error);
-        }
-    });
-}
+export const persistConfirmedUserSnapshot = cache.persist;
+export const clearConfirmedUserSnapshot = cache.clear;

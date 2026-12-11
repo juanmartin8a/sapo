@@ -1,5 +1,5 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
+import type { AppTheme } from "@/constants/theme";
+import useThemeStyles from "@/hooks/useThemeStyles";
 import React, { Children, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
@@ -44,19 +44,22 @@ export default function HomePager({
     const selectedPageRef = useRef(initialPage);
     const pages = Children.toArray(children);
 
-    const selectPage = useCallback((page: number) => {
-        const nextPage = Math.max(0, Math.min(page, pages.length - 1));
+    const selectPage = useCallback(
+        (page: number) => {
+            const nextPage = Math.max(0, Math.min(page, pages.length - 1));
 
-        if (nextPage === selectedPageRef.current) {
-            return;
-        }
+            if (nextPage === selectedPageRef.current) {
+                return;
+            }
 
-        selectedPageRef.current = nextPage;
-        setSelectedPage(nextPage);
-        progress.set(nextPage);
-        onPageSelected?.({ nativeEvent: { position: nextPage } });
-        onPageScrollStateChanged?.({ nativeEvent: { pageScrollState: "idle" } });
-    }, [onPageScrollStateChanged, onPageSelected, pages.length, progress]);
+            selectedPageRef.current = nextPage;
+            setSelectedPage(nextPage);
+            progress.set(nextPage);
+            onPageSelected?.({ nativeEvent: { position: nextPage } });
+            onPageScrollStateChanged?.({ nativeEvent: { pageScrollState: "idle" } });
+        },
+        [onPageScrollStateChanged, onPageSelected, pages.length, progress],
+    );
 
     useImperativeHandle(ref, () => ({ setPage: selectPage }), [selectPage]);
 
@@ -67,7 +70,10 @@ export default function HomePager({
                     accessibilityRole="button"
                     accessibilityLabel="Back to input"
                     onPress={() => selectPage(selectedPage - 1)}
-                    style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+                    style={({ pressed }) => [
+                        styles.backButton,
+                        pressed && styles.backButtonPressed,
+                    ]}
                 >
                     <ArrowLeftIcon width={16} height={16} stroke={colors.text} />
                     <Text style={styles.backButtonText}>Input</Text>
@@ -85,27 +91,28 @@ export default function HomePager({
     );
 }
 
-const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
-    backButton: {
-        alignItems: "center",
-        alignSelf: "flex-start",
-        flexDirection: "row",
-        gap: 6,
-        marginHorizontal: 24,
-        paddingVertical: 8,
-    },
-    backButtonPressed: {
-        opacity: 0.55,
-    },
-    backButtonText: {
-        color: colors.text,
-        fontSize: 14,
-        fontWeight: "600",
-    },
-    page: {
-        flex: 1,
-    },
-    hiddenPage: {
-        display: "none",
-    },
-});
+const createStyles = ({ colors }: AppTheme) =>
+    StyleSheet.create({
+        backButton: {
+            alignItems: "center",
+            alignSelf: "flex-start",
+            flexDirection: "row",
+            gap: 6,
+            marginHorizontal: 24,
+            paddingVertical: 8,
+        },
+        backButtonPressed: {
+            opacity: 0.55,
+        },
+        backButtonText: {
+            color: colors.text,
+            fontSize: 14,
+            fontWeight: "600",
+        },
+        page: {
+            flex: 1,
+        },
+        hiddenPage: {
+            display: "none",
+        },
+    });

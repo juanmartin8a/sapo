@@ -11,9 +11,10 @@ interface SettingsFormProps {
 
 export default function SettingsForm({ children }: SettingsFormProps) {
     const { scheme, settingsColors } = useAppTheme();
-    const formModifiers = Platform.OS === "ios"
-        ? [scrollContentBackground("hidden"), background(settingsColors.screenBackground)]
-        : undefined;
+    const formModifiers =
+        Platform.OS === "ios"
+            ? [scrollContentBackground("hidden"), background(settingsColors.screenBackground)]
+            : undefined;
 
     return (
         <Host colorScheme={scheme} style={{ flex: 1 }} seedColor={settingsColors.accent}>

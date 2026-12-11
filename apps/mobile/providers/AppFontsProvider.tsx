@@ -1,21 +1,22 @@
-import { TINOS } from "@/constants/fonts";
+import { useEffect, type ReactNode } from "react";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, type ReactNode } from "react";
+
+import { TINOS } from "@/constants/fonts";
 
 const fonts = {
     [TINOS.regular]: require("@/assets/fonts/tinos/Tinos-Regular.ttf"),
     [TINOS.bold]: require("@/assets/fonts/tinos/Tinos-Bold.ttf"),
 };
 
-void SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function AppFontsProvider({ children }: { children: ReactNode }) {
     const [loaded, error] = useFonts(fonts);
 
     useEffect(() => {
         if (loaded || error) {
-            void SplashScreen.hideAsync();
+            void SplashScreen.hideAsync().catch(() => undefined);
         }
         if (error) {
             throw error;
