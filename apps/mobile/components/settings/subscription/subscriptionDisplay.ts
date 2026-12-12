@@ -1,10 +1,11 @@
 import Purchases, {
-    type PurchasesError,
     type PurchasesPackage,
     type PurchasesStoreProduct,
 } from "react-native-purchases";
 
-const getProductBillingPeriodLabel = (subscriptionProduct: PurchasesStoreProduct | null) => {
+import { getRevenueCatErrorCode } from "@/lib/revenuecat";
+
+function getProductBillingPeriodLabel(subscriptionProduct: PurchasesStoreProduct | null) {
     const match = subscriptionProduct?.subscriptionPeriod?.match(/^P(\d+)([WMY])$/);
 
     if (!match) {
@@ -14,12 +15,12 @@ const getProductBillingPeriodLabel = (subscriptionProduct: PurchasesStoreProduct
     const count = Number(match[1]);
     const unit = match[2] === "W" ? "week" : match[2] === "M" ? "month" : "year";
     return `/ ${count === 1 ? unit : `${count} ${unit}s`}`;
-};
+}
 
-export const getPackageBillingPeriodLabel = (
+export function getPackageBillingPeriodLabel(
     subscriptionPackage: PurchasesPackage | null,
-    subscriptionProduct: PurchasesStoreProduct | null
-) => {
+    subscriptionProduct: PurchasesStoreProduct | null,
+) {
     if (!subscriptionPackage) {
         return getProductBillingPeriodLabel(subscriptionProduct) ?? "/ month";
     }
@@ -39,26 +40,14 @@ export const getPackageBillingPeriodLabel = (
         default:
             return "/ month";
     }
-};
+}
 
-export const getPackageRenewalPeriodLabel = (
-    subscriptionPackage: PurchasesPackage | null,
-    subscriptionProduct: PurchasesStoreProduct | null
-) => {
-    return getPackageBillingPeriodLabel(subscriptionPackage, subscriptionProduct).replace(
-        "/ ",
-        "every "
-    );
-};
-
-export const formatDisplayPrice = (priceString: string | undefined) => {
+export function formatDisplayPrice(priceString: string | undefined) {
     return priceString?.replace(/^(?:USD|US\$)[\s\u00A0]*/i, "$") ?? "--";
-};
+}
 
-export const isPurchaseCancelledError = (error: unknown) => {
-    if (!error || typeof error !== "object" || !("code" in error)) {
-        return false;
-    }
-
-    return (error as PurchasesError).code === Purchases.PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
-};
+export function isPurchaseCancelledError(error: unknown) {
+    return (
+        getRevenueCatErrorCode(error) === Purchases.PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR
+    );
+}

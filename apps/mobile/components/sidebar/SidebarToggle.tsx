@@ -1,8 +1,8 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import type { AppTheme } from "@/constants/theme";
+import useThemeStyles from "@/hooks/useThemeStyles";
+import { StyleSheet, Switch, Text, View } from "react-native";
 
-import { triggerSelectionHaptic } from '@/lib/haptics';
+import { triggerSelectionHaptic } from "@/lib/haptics";
 
 interface SidebarToggleProps {
     label: string;
@@ -11,7 +11,12 @@ interface SidebarToggleProps {
     lightThumb?: boolean;
 }
 
-export default function SidebarToggle({ label, value, onValueChange, lightThumb = false }: SidebarToggleProps) {
+export default function SidebarToggle({
+    label,
+    value,
+    onValueChange,
+    lightThumb = false,
+}: SidebarToggleProps) {
     const { scheme, styles } = useThemeStyles(createStyles);
     return (
         <View style={styles.field}>
@@ -19,7 +24,7 @@ export default function SidebarToggle({ label, value, onValueChange, lightThumb 
             <Switch
                 accessibilityLabel={label}
                 value={value}
-                thumbColor={scheme === 'dark' ? (lightThumb ? '#ffffff' : '#666666') : undefined}
+                thumbColor={scheme === "dark" ? (lightThumb ? "#ffffff" : "#666666") : undefined}
                 onValueChange={(enabled) => {
                     triggerSelectionHaptic();
                     onValueChange(enabled);
@@ -29,18 +34,19 @@ export default function SidebarToggle({ label, value, onValueChange, lightThumb 
     );
 }
 
-const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
-    field: {
-        width: '100%',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexDirection: 'row',
-    },
-    label: {
-        flex: 1,
-        fontSize: 15,
-        fontWeight: '500',
-        color: colors.text,
-        marginRight: 12,
-    },
-});
+const createStyles = ({ colors }: AppTheme) =>
+    StyleSheet.create({
+        field: {
+            width: "100%",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexDirection: "row",
+        },
+        label: {
+            flex: 1,
+            fontSize: 15,
+            fontWeight: "500",
+            color: colors.text,
+            marginRight: 12,
+        },
+    });

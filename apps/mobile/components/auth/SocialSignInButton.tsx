@@ -1,14 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import * as AppleAuthentication from 'expo-apple-authentication';
+import { useCallback } from "react";
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import * as AppleAuthentication from "expo-apple-authentication";
 
-import AppleLogo from '@/assets/icons/apple-logo.svg';
-import GoogleLogo from '@/assets/icons/google-g.svg';
-import { UI_DISABLED_OPACITY } from '@/constants/ui';
-import type { SocialProvider } from '@/types/auth';
-import { authClient } from '@/lib/auth-client';
-import { triggerLightImpactHaptic } from '@/lib/haptics';
-import { useAppTheme } from '@/providers/AppThemeProvider';
+import AppleLogo from "@/assets/icons/apple-logo.svg";
+import GoogleLogo from "@/assets/icons/google-g.svg";
+import { UI_DISABLED_OPACITY } from "@/constants/ui";
+import { authClient } from "@/lib/auth-client";
+import { triggerLightImpactHaptic } from "@/lib/haptics";
+import { useAppTheme } from "@/providers/AppThemeProvider";
+import useSignInStore from "@/stores/signInStore";
+import type { SocialProvider } from "@/types/auth";
+
+let nativeAppleAuthAvailabilityPromise: Promise<boolean> | null = null;
+
+function isNativeAppleAuthAvailableAsync(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+        return Promise.resolve(false);
+    }
+
+    if (!nativeAppleAuthAvailabilityPromise) {
+        nativeAppleAuthAvailabilityPromise = AppleAuthentication.isAvailableAsync().catch(() => {
+            nativeAppleAuthAvailabilityPromise = null;
+            return false;
+        });
+    }
+
+    return nativeAppleAuthAvailabilityPromise;
+}
 
 const SOCIAL_SIGN_IN_BUTTON_HEIGHT = 44;
 
@@ -23,7 +41,7 @@ interface SocialSignInButtonProps {
 
 const assertSocialSignInSucceeded = (
     result: Awaited<ReturnType<typeof authClient.signIn.social>>,
-    provider: SocialProvider
+    provider: SocialProvider,
 ) => {
     if (result.error) {
         if (__DEV__) {
@@ -35,80 +53,57 @@ const assertSocialSignInSucceeded = (
 };
 
 const isUserCancelledSignIn = (error: unknown) => {
-    if (typeof error !== 'object' || error === null) {
+    if (typeof error !== "object" || error === null) {
         return false;
     }
 
     const errorRecord = error as { code?: unknown; message?: unknown; name?: unknown };
-    const code = typeof errorRecord.code === 'string' ? errorRecord.code : null;
+    const code = typeof errorRecord.code === "string" ? errorRecord.code : null;
 
-    if (code === 'ERR_REQUEST_CANCELED') {
+    if (code === "ERR_REQUEST_CANCELED") {
         return true;
     }
 
-    const name = typeof errorRecord.name === 'string' ? errorRecord.name.toLowerCase() : '';
-    const message = typeof errorRecord.message === 'string' ? errorRecord.message.toLowerCase() : '';
+    const name = typeof errorRecord.name === "string" ? errorRecord.name.toLowerCase() : "";
+    const message =
+        typeof errorRecord.message === "string" ? errorRecord.message.toLowerCase() : "";
 
-    return name.includes('cancel') || message.includes('cancel') || message.includes('dismiss');
+    return name.includes("cancel") || message.includes("cancel") || message.includes("dismiss");
 };
 
-const SocialSignInButton = ({
+export default function SocialSignInButton({
     provider,
     label,
     loading = false,
     disabled = false,
     onSignInStart,
     onSignInEnd,
-}: SocialSignInButtonProps) => {
+}: SocialSignInButtonProps) {
     const { scheme } = useAppTheme();
-    const isApple = provider === 'apple';
-    const isBlackAppleButton = isApple && scheme === 'light';
-    const [isNativeAppleAuthAvailable, setIsNativeAppleAuthAvailable] = useState(false);
+    const isApple = provider === "apple";
+    const isBlackAppleButton = isApple && scheme === "light";
     const isDisabled = disabled || loading;
 
-    useEffect(() => {
-        if (!isApple || Platform.OS !== 'ios') {
-            return;
-        }
+    const confirmAuthenticatedSession = useCallback(
+        async (treatMissingSessionAsCancel: boolean) => {
+            const { data: nextSession } = await authClient.getSession();
 
-        let isMounted = true;
+            if (nextSession) {
+                return;
+            }
 
-        AppleAuthentication.isAvailableAsync()
-            .then((available) => {
-                if (isMounted) {
-                    setIsNativeAppleAuthAvailable(available);
-                }
-            })
-            .catch(() => {
-                if (isMounted) {
-                    setIsNativeAppleAuthAvailable(false);
-                }
-            });
+            if (treatMissingSessionAsCancel) {
+                onSignInEnd(provider);
+                return;
+            }
 
-        return () => {
-            isMounted = false;
-        };
-    }, [isApple]);
-
-    const shouldUseNativeAppleAuth = isApple && isNativeAppleAuthAvailable;
-
-    const confirmAuthenticatedSession = useCallback(async (treatMissingSessionAsCancel: boolean) => {
-        const { data: nextSession } = await authClient.getSession();
-
-        if (nextSession) {
-            return;
-        }
-
-        if (treatMissingSessionAsCancel) {
-            onSignInEnd(provider);
-            return;
-        }
-
-        throw new Error(`${provider} sign-in completed without an authenticated session`);
-    }, [onSignInEnd, provider]);
+            throw new Error(`${provider} sign-in completed without an authenticated session`);
+        },
+        [onSignInEnd, provider],
+    );
 
     const handlePress = useCallback(async () => {
-        if (isDisabled) {
+        if (isDisabled || useSignInStore.getState().pendingProvider !== null) {
             return;
         }
 
@@ -116,7 +111,7 @@ const SocialSignInButton = ({
         onSignInStart(provider);
 
         try {
-            if (shouldUseNativeAppleAuth) {
+            if (isApple && (await isNativeAppleAuthAvailableAsync())) {
                 const credential = await AppleAuthentication.signInAsync({
                     requestedScopes: [
                         AppleAuthentication.AppleAuthenticationScope.EMAIL,
@@ -125,15 +120,15 @@ const SocialSignInButton = ({
                 });
 
                 if (!credential.identityToken) {
-                    throw new Error('Apple sign-in did not return an identity token');
+                    throw new Error("Apple sign-in did not return an identity token");
                 }
 
                 if (!credential.authorizationCode) {
-                    throw new Error('Apple sign-in did not return an authorization code');
+                    throw new Error("Apple sign-in did not return an authorization code");
                 }
 
                 const result = await authClient.signIn.social({
-                    provider: 'apple',
+                    provider: "apple",
                     idToken: {
                         token: credential.identityToken,
                         refreshToken: credential.authorizationCode,
@@ -148,7 +143,7 @@ const SocialSignInButton = ({
                                     : {}),
                             },
                         },
-                    }
+                    },
                 });
 
                 assertSocialSignInSucceeded(result, provider);
@@ -159,7 +154,7 @@ const SocialSignInButton = ({
 
             const result = await authClient.signIn.social({
                 provider,
-                callbackURL: '/',
+                callbackURL: "/",
             });
 
             assertSocialSignInSucceeded(result, provider);
@@ -174,25 +169,24 @@ const SocialSignInButton = ({
                 console.warn(`${provider} sign-in failed`, error);
             }
 
-            Alert.alert('Sign-in failed', 'Please try again.');
+            Alert.alert("Sign-in failed", "Please try again.");
             onSignInEnd(provider);
         }
-    }, [confirmAuthenticatedSession, isDisabled, onSignInEnd, onSignInStart, provider, shouldUseNativeAppleAuth]);
+    }, [confirmAuthenticatedSession, isApple, isDisabled, onSignInEnd, onSignInStart, provider]);
 
     const Logo = isApple ? AppleLogo : GoogleLogo;
     const labelStyle = isBlackAppleButton ? styles.lightLabel : styles.darkLabel;
-    const buttonStyle = scheme === 'dark'
-        ? styles.whiteButton
-        : isBlackAppleButton ? styles.appleButton : styles.googleButton;
+    const buttonStyle =
+        scheme === "dark"
+            ? styles.whiteButton
+            : isBlackAppleButton
+              ? styles.appleButton
+              : styles.googleButton;
 
     return (
         <TouchableOpacity
             activeOpacity={0.9}
-            style={[
-                styles.button,
-                buttonStyle,
-                isDisabled && styles.disabled,
-            ]}
+            style={[styles.button, buttonStyle, isDisabled && styles.disabled]}
             onPress={handlePress}
             disabled={isDisabled}
             accessibilityRole="button"
@@ -210,49 +204,47 @@ const SocialSignInButton = ({
             </View>
         </TouchableOpacity>
     );
-};
+}
 
 const styles = StyleSheet.create({
     button: {
-        width: '100%',
+        width: "100%",
         height: SOCIAL_SIGN_IN_BUTTON_HEIGHT,
         borderRadius: 12,
-        justifyContent: 'center',
-        alignItems: 'center',
+        justifyContent: "center",
+        alignItems: "center",
     },
     googleButton: {
-        backgroundColor: '#f2f2f2',
+        backgroundColor: "#f2f2f2",
     },
     appleButton: {
-        backgroundColor: '#000',
+        backgroundColor: "#000",
     },
     whiteButton: {
-        backgroundColor: '#fff',
+        backgroundColor: "#fff",
     },
     content: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
     },
     leadingElement: {
         width: SOCIAL_SIGN_IN_BUTTON_HEIGHT,
         height: SOCIAL_SIGN_IN_BUTTON_HEIGHT,
-        alignItems: 'center',
-        justifyContent: 'center',
+        alignItems: "center",
+        justifyContent: "center",
     },
     label: {
         fontSize: 17,
-        fontWeight: '500',
+        fontWeight: "500",
     },
     darkLabel: {
-        color: '#000',
+        color: "#000",
     },
     lightLabel: {
-        color: '#fff',
+        color: "#fff",
     },
     disabled: {
         opacity: UI_DISABLED_OPACITY,
     },
 });
-
-export default SocialSignInButton;

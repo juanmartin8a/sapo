@@ -1,16 +1,18 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 
-interface SidebarStoreState {
-    isOpen: boolean 
+type SidebarStoreState = {
+    isOpen: boolean;
+    setIsOpen: (isOpen: boolean) => void;
+};
 
-    isSidebarOpenOrClosed: (isOpen: boolean) => void
-}
-
-const useSidebarStore = create<SidebarStoreState>((set) => ({
-    isOpen: false, // true if fully open
-    isSidebarOpenOrClosed: (isOpen: boolean) => {
-        return set({isOpen: isOpen})
+const useSidebarStore = create<SidebarStoreState>((set, get) => ({
+    isOpen: false,
+    setIsOpen: (isOpen) => {
+        if (get().isOpen === isOpen) {
+            return;
+        }
+        set({ isOpen });
     },
-}))
+}));
 
 export default useSidebarStore;

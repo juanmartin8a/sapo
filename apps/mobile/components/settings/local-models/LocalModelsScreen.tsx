@@ -1,4 +1,4 @@
-import { useAppTheme } from '@/providers/AppThemeProvider';
+import { useAppTheme } from "@/providers/AppThemeProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Column, FieldGroup, Text } from "@expo/ui";
 import { font } from "@expo/ui/swift-ui/modifiers";
@@ -6,27 +6,24 @@ import { Alert, Platform } from "react-native";
 
 import LocalModelRow from "@/components/settings/local-models/LocalModelRow";
 import SettingsForm from "@/components/settings/ui/SettingsForm";
-import {
-    getLocalModelStatus,
-    isLocalModelAbortError,
-} from "@/lib/local-model";
-import { LOCAL_TRANSLATION_MODELS } from "@/constants/localModelCatalog";
+import { getLocalModelStatus, isLocalModelAbortError } from "@/lib/local-model";
+import { LOCAL_TRANSLATION_MODELS } from "@/constants/localModels";
 import type {
     LocalModelStatus,
     LocalTranslationModel,
     LocalTranslationModelId,
 } from "@/types/localModels";
 import { formatBytes } from "@/utils/formatBytes";
-import {
-    SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE,
-} from "@/constants/settings";
+import { SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE } from "@/constants/settings";
 import useLocalModelStore from "@/stores/localModelStore";
 import { triggerErrorHaptic, triggerLightImpactHaptic } from "@/lib/haptics";
 
 type ModelStatusById = Partial<Record<LocalTranslationModelId, LocalModelStatus>>;
 
 const isIOS = Platform.OS === "ios";
-const footnoteFontModifiers = isIOS ? [font({ textStyle: "footnote", weight: "regular" })] : undefined;
+const footnoteFontModifiers = isIOS
+    ? [font({ textStyle: "footnote", weight: "regular" })]
+    : undefined;
 
 export default function LocalModelsScreen() {
     const { settingsColors } = useAppTheme();
@@ -34,26 +31,33 @@ export default function LocalModelsScreen() {
     const [isRefreshing, setIsRefreshing] = useState(true);
     const [didStatusCheckFail, setDidStatusCheckFail] = useState(false);
     const mountedRef = useRef(true);
-    const cancelDownload = useLocalModelStore((state) => state.cancelDownload);
+    const refreshRequestIdRef = useRef(0);
+    const isStartingDownloadRef = useRef(false);
+    const isCancellingDownloadRef = useRef(false);
+    const isDeleteAlertOpenRef = useRef(false);
     const downloadedModelIds = useLocalModelStore((state) => state.downloadedModelIds);
-    const downloadProgressByModelId = useLocalModelStore((state) => state.downloadProgressByModelId);
     const downloadingModelId = useLocalModelStore((state) => state.downloadingModelId);
     const deletingModelId = useLocalModelStore((state) => state.deletingModelId);
-    const deleteModel = useLocalModelStore((state) => state.deleteModel);
-    const setDownloadedModelIds = useLocalModelStore((state) => state.setDownloadedModelIds);
     const selectedModelId = useLocalModelStore((state) => state.selectedModelId);
     const isLocalModelLoading = useLocalModelStore((state) => state.isLoading);
-    const startDownload = useLocalModelStore((state) => state.startDownload);
 
     const refreshStatus = useCallback(async () => {
+        const requestId = ++refreshRequestIdRef.current;
+
         if (mountedRef.current) {
             setIsRefreshing(true);
         }
 
         try {
             const nextStatuses = await Promise.all(
-                LOCAL_TRANSLATION_MODELS.map(async (model) => [model.id, await getLocalModelStatus(model.id)] as const)
+                LOCAL_TRANSLATION_MODELS.map(
+                    async (model) => [model.id, await getLocalModelStatus(model.id)] as const,
+                ),
             );
+            if (requestId !== refreshRequestIdRef.current) {
+                return;
+            }
+
             const nextStatusByModelId = Object.fromEntries(nextStatuses) as ModelStatusById;
 
             if (mountedRef.current) {
@@ -61,23 +65,25 @@ export default function LocalModelsScreen() {
                 setDidStatusCheckFail(false);
             }
 
-            await setDownloadedModelIds(
-                LOCAL_TRANSLATION_MODELS
-                    .filter((model) => nextStatusByModelId[model.id]?.isDownloaded)
-                    .map((model) => model.id)
-            );
+            await useLocalModelStore
+                .getState()
+                .setDownloadedModelIds(
+                    LOCAL_TRANSLATION_MODELS.filter(
+                        (model) => nextStatusByModelId[model.id]?.isDownloaded,
+                    ).map((model) => model.id),
+                );
         } catch {
-            if (mountedRef.current) {
+            if (requestId === refreshRequestIdRef.current && mountedRef.current) {
                 setDidStatusCheckFail(true);
                 triggerErrorHaptic();
                 Alert.alert("Unable to check model", "Please try again.");
             }
         } finally {
-            if (mountedRef.current) {
+            if (requestId === refreshRequestIdRef.current && mountedRef.current) {
                 setIsRefreshing(false);
             }
         }
-    }, [setDownloadedModelIds]);
+    }, []);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -87,127 +93,186 @@ export default function LocalModelsScreen() {
 
         return () => {
             clearTimeout(refreshTimeout);
+            refreshRequestIdRef.current += 1;
+            isDeleteAlertOpenRef.current = false;
             mountedRef.current = false;
         };
     }, [refreshStatus]);
 
     const selectedStatus = selectedModelId ? statusByModelId[selectedModelId] : undefined;
-    const firstStatus = LOCAL_TRANSLATION_MODELS.map((model) => statusByModelId[model.id]).find(Boolean);
+    const firstStatus = LOCAL_TRANSLATION_MODELS.map((model) => statusByModelId[model.id]).find(
+        Boolean,
+    );
     const availableBytes = selectedStatus?.availableBytes ?? firstStatus?.availableBytes;
     const localModelsSupported = Object.values(statusByModelId).some((status) => status?.supported);
-    const isModelDownloaded = useCallback((modelId: LocalTranslationModelId) => {
-        return statusByModelId[modelId]?.isDownloaded === true || downloadedModelIds.includes(modelId);
-    }, [downloadedModelIds, statusByModelId]);
-    const downloadedModels = LOCAL_TRANSLATION_MODELS.filter((model) => isModelDownloaded(model.id));
-    const availableModels = LOCAL_TRANSLATION_MODELS.filter((model) => !isModelDownloaded(model.id));
+    const isModelDownloaded = useCallback(
+        (modelId: LocalTranslationModelId) => {
+            return (
+                statusByModelId[modelId]?.isDownloaded === true ||
+                downloadedModelIds.includes(modelId)
+            );
+        },
+        [downloadedModelIds, statusByModelId],
+    );
+    const downloadedModels = LOCAL_TRANSLATION_MODELS.filter((model) =>
+        isModelDownloaded(model.id),
+    );
+    const availableModels = LOCAL_TRANSLATION_MODELS.filter(
+        (model) => !isModelDownloaded(model.id),
+    );
     const hasStatuses = Object.keys(statusByModelId).length > 0;
-    const deviceNote = isRefreshing && !hasStatuses
-        ? "Checking model compatibility..."
-        : didStatusCheckFail
-          ? "Unable to determine local model support right now."
-          : !localModelsSupported
-            ? "Local models are available in the iOS and Android apps."
-            : "Local translations run without network requests. Other SAPO features continue to use the online service.";
+    const deviceNote =
+        isRefreshing && !hasStatuses
+            ? "Checking model compatibility..."
+            : didStatusCheckFail
+              ? "Unable to determine local model support right now."
+              : !localModelsSupported
+                ? "Local models are available in the iOS and Android apps."
+                : "Local translations run without network requests. Other SAPO features continue to use the online service.";
 
-    const handleDownload = useCallback(async (model: LocalTranslationModel) => {
-        if (downloadingModelId || deletingModelId === model.id || isLocalModelLoading) {
-            return;
-        }
-
-        triggerLightImpactHaptic();
-
-        try {
-            const nextStatus = await startDownload(model.id);
-
-            if (!nextStatus) {
+    const handleDownload = useCallback(
+        async (model: LocalTranslationModel) => {
+            const storeState = useLocalModelStore.getState();
+            if (
+                isStartingDownloadRef.current ||
+                storeState.downloadingModelId ||
+                storeState.deletingModelId === model.id ||
+                storeState.isLoading
+            ) {
                 return;
             }
 
-            if (mountedRef.current) {
-                setStatusByModelId((current) => ({
-                    ...current,
-                    [model.id]: nextStatus,
-                }));
-            }
+            isStartingDownloadRef.current = true;
+            triggerLightImpactHaptic();
 
-            await refreshStatus();
+            try {
+                const nextStatus = await storeState.startDownload(model.id);
 
-            Alert.alert(
-                "Model downloaded",
-                `${model.displayName} is ready for offline translations`
-            );
-        } catch (error) {
-            if (mountedRef.current && !isLocalModelAbortError(error)) {
-                if (__DEV__) {
-                    console.warn("Local model download failed", error);
+                if (!nextStatus) {
+                    return;
                 }
 
-                triggerErrorHaptic();
-                Alert.alert(
-                    "Download failed",
-                    "Unable to download the local model. Please try again."
-                );
-            }
+                if (mountedRef.current) {
+                    setStatusByModelId((current) => ({
+                        ...current,
+                        [model.id]: nextStatus,
+                    }));
+                }
 
-            await refreshStatus();
-        }
-    }, [deletingModelId, downloadingModelId, isLocalModelLoading, refreshStatus, startDownload]);
+                await refreshStatus();
+
+                Alert.alert(
+                    "Model downloaded",
+                    `${model.displayName} is ready for offline translations`,
+                );
+            } catch (error) {
+                if (mountedRef.current && !isLocalModelAbortError(error)) {
+                    if (__DEV__) {
+                        console.warn("Local model download failed", error);
+                    }
+
+                    triggerErrorHaptic();
+                    Alert.alert(
+                        "Download failed",
+                        "Unable to download the local model. Please try again.",
+                    );
+                }
+
+                await refreshStatus();
+            } finally {
+                isStartingDownloadRef.current = false;
+            }
+        },
+        [refreshStatus],
+    );
 
     const handleCancelDownload = useCallback(async () => {
-        await cancelDownload();
-        await refreshStatus();
-    }, [cancelDownload, refreshStatus]);
-
-    const handleDeleteModel = useCallback((model: LocalTranslationModel) => {
-        if (
-            deletingModelId ||
-            downloadingModelId === model.id ||
-            isLocalModelLoading ||
-            !isModelDownloaded(model.id)
-        ) {
+        if (isCancellingDownloadRef.current) {
             return;
         }
 
-        Alert.alert(
-            "Delete local model?",
-            "Offline translations will stop working until you download the model again.",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            triggerLightImpactHaptic();
-                            await deleteModel(model.id);
+        isCancellingDownloadRef.current = true;
+        try {
+            await useLocalModelStore.getState().cancelDownload();
+            await refreshStatus();
+        } finally {
+            isCancellingDownloadRef.current = false;
+        }
+    }, [refreshStatus]);
 
-                            if (mountedRef.current) {
-                                setStatusByModelId((current) => {
-                                    const currentStatus = current[model.id];
+    const handleDeleteModel = useCallback(
+        (model: LocalTranslationModel) => {
+            const storeState = useLocalModelStore.getState();
+            if (
+                isDeleteAlertOpenRef.current ||
+                storeState.deletingModelId ||
+                storeState.downloadingModelId === model.id ||
+                storeState.isLoading ||
+                !isModelDownloaded(model.id)
+            ) {
+                return;
+            }
 
-                                    return currentStatus
-                                        ? {
-                                            ...current,
-                                            [model.id]: {
-                                                ...currentStatus,
-                                                isDownloaded: false,
-                                                downloadedBytes: 0,
-                                            },
-                                        }
-                                        : current;
-                                });
+            isDeleteAlertOpenRef.current = true;
+            const clearDeleteAlert = () => {
+                isDeleteAlertOpenRef.current = false;
+            };
+
+            Alert.alert(
+                "Delete local model?",
+                "Offline translations will stop working until you download the model again.",
+                [
+                    { text: "Cancel", style: "cancel", onPress: clearDeleteAlert },
+                    {
+                        text: "Delete",
+                        style: "destructive",
+                        onPress: async () => {
+                            clearDeleteAlert();
+                            const latestState = useLocalModelStore.getState();
+                            if (
+                                latestState.deletingModelId ||
+                                latestState.downloadingModelId === model.id ||
+                                latestState.isLoading
+                            ) {
+                                return;
                             }
 
-                            await refreshStatus();
-                        } catch {
-                            triggerErrorHaptic();
-                            Alert.alert("Unable to delete model", "Please try again.");
-                        }
+                            try {
+                                triggerLightImpactHaptic();
+                                await latestState.deleteModel(model.id);
+
+                                if (mountedRef.current) {
+                                    setStatusByModelId((current) => {
+                                        const currentStatus = current[model.id];
+
+                                        return currentStatus
+                                            ? {
+                                                  ...current,
+                                                  [model.id]: {
+                                                      ...currentStatus,
+                                                      isDownloaded: false,
+                                                      downloadedBytes: 0,
+                                                  },
+                                              }
+                                            : current;
+                                    });
+                                }
+
+                                await refreshStatus();
+                            } catch {
+                                if (mountedRef.current) {
+                                    triggerErrorHaptic();
+                                    Alert.alert("Unable to delete model", "Please try again.");
+                                }
+                            }
+                        },
                     },
-                },
-            ]
-        );
-    }, [deleteModel, deletingModelId, downloadingModelId, isLocalModelLoading, isModelDownloaded, refreshStatus]);
+                ],
+                { onDismiss: clearDeleteAlert },
+            );
+        },
+        [isModelDownloaded, refreshStatus],
+    );
 
     const renderModelRow = (model: LocalTranslationModel) => {
         const status = statusByModelId[model.id];
@@ -217,7 +282,7 @@ export default function LocalModelsScreen() {
         const hasConflictingOperation = isDownloading
             ? false
             : isDownloaded
-              ? !!deletingModelId || downloadingModelId === model.id
+              ? !!deletingModelId
               : !!downloadingModelId || deletingModelId === model.id;
         const isModelActionDisabled =
             isRefreshing || !status?.supported || isLocalModelLoading || hasConflictingOperation;
@@ -227,7 +292,6 @@ export default function LocalModelsScreen() {
                 key={model.id}
                 model={model}
                 status={status}
-                progress={downloadProgressByModelId[model.id]}
                 isDownloaded={isDownloaded}
                 isDownloading={isDownloading}
                 isDeleting={isDeleting}

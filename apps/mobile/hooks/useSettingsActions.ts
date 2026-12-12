@@ -7,12 +7,9 @@ import { APP_ROUTES } from "@/constants/routes";
 import {
     getStoreAccountLabel,
     getSubscriptionLinkedElsewhereMessage,
-    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
-    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE,
     SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
-    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
 } from "@/constants/subscription";
-import { signOutCurrentSession } from "@/lib/auth-session";
+import { signOutCurrentSession } from "@/lib/auth-client";
 import {
     triggerErrorHaptic,
     triggerLightImpactHaptic,
@@ -20,28 +17,26 @@ import {
     triggerWarningHaptic,
 } from "@/lib/haptics";
 import {
-    getRevenueCatSubscriptionFingerprint,
-    hasActiveRevenueCatSubscription,
     hasRevenueCatConfig,
     isReceiptAlreadyInUseRevenueCatError,
     isRevenueCatSupportedPlatform,
     openRevenueCatManagementUrl,
-    runRevenueCatOperationForUser,
+    runRevenueCatActionForUser,
 } from "@/lib/revenuecat";
-import {
-    isSubscriptionReconciliationAuthMismatch,
-    isSubscriptionReconciliationDeletionInProgress,
-    isPendingSubscriptionReconciliation,
-    reconcileObservedSubscriptionState,
-} from "@/lib/subscription-reconciliation";
+import { reconcileRevenueCatCustomerInfo } from "@/lib/subscription-operation";
+import { isPendingSubscriptionReconciliation } from "@/lib/subscription-reconciliation";
 import { useAuthState } from "@/providers/AuthStateProvider";
 import useRevenueCatOfferingStore from "@/stores/revenueCatOfferingStore";
 import useSubscriptionStatusStore from "@/stores/subscriptionStatusStore";
+import { resetSessionTranslationState } from "@/stores/translationStore";
 
 const RESTORE_PURCHASES_ERROR_MESSAGE = "Unable to restore purchases. Please try again.";
 const MANAGE_SUBSCRIPTION_ERROR_MESSAGE = "Unable to open subscription settings. Please try again.";
 const RESTORE_SESSION_CHANGED_MESSAGE =
     "Your account changed while syncing purchases. Please sign in again and retry.";
+
+const CAN_USE_REVENUE_CAT = hasRevenueCatConfig();
+const STORE_ACCOUNT_LABEL = getStoreAccountLabel(Platform.OS);
 
 export default function useSettingsActions() {
     const router = useRouter();
@@ -50,18 +45,13 @@ export default function useSettingsActions() {
     const [restoringUserId, setRestoringUserId] = useState<string | null>(null);
     const [isManagingSubscription, setIsManagingSubscription] = useState(false);
     const activeRestoreRef = useRef<symbol | null>(null);
-    const setLinkedElsewhereUser = useRevenueCatOfferingStore(
-        (state) => state.setLinkedElsewhereUser
-    );
-    const requestRevenueCatIdentitySync = useRevenueCatOfferingStore(
-        (state) => state.requestIdentitySync
-    );
+    const activeManageRef = useRef<symbol | null>(null);
+    const isSigningOutRef = useRef(false);
+    const mountedRef = useRef(true);
     const currentUserIdRef = useRef(userId);
     const isRestoringPurchases = Boolean(userId && restoringUserId === userId);
     const isPending = authStatus === "checking";
     const isAuthenticatedUser = authStatus === "authenticated";
-    const canUseRevenueCat = hasRevenueCatConfig();
-    const storeAccountLabel = getStoreAccountLabel(Platform.OS);
     const shouldShowAuthenticatedActions = isAuthenticatedUser || isSigningOut;
 
     useEffect(() => {
@@ -69,24 +59,28 @@ export default function useSettingsActions() {
     }, [userId]);
 
     useEffect(() => {
+        mountedRef.current = true;
         return () => {
+            mountedRef.current = false;
             activeRestoreRef.current = null;
+            activeManageRef.current = null;
         };
     }, []);
+
     const isRestorePurchasesDisabled =
         isPending ||
         isSigningOut ||
         isRestoringPurchases ||
         !userId ||
         !isRevenueCatSupportedPlatform ||
-        !canUseRevenueCat;
+        !CAN_USE_REVENUE_CAT;
     const isManageSubscriptionDisabled =
         isPending ||
         isSigningOut ||
         isManagingSubscription ||
         !userId ||
         !isRevenueCatSupportedPlatform ||
-        !canUseRevenueCat;
+        !CAN_USE_REVENUE_CAT;
 
     const handleOpenSubscription = useCallback(() => {
         router.push(APP_ROUTES.SUBSCRIPTION);
@@ -105,15 +99,7 @@ export default function useSettingsActions() {
     }, [router]);
 
     const handleRestorePurchases = useCallback(async () => {
-        if (
-            isPending ||
-            isSigningOut ||
-            isRestoringPurchases ||
-            activeRestoreRef.current !== null ||
-            !userId ||
-            !isRevenueCatSupportedPlatform ||
-            !canUseRevenueCat
-        ) {
+        if (isRestorePurchasesDisabled || activeRestoreRef.current !== null || !userId) {
             return;
         }
 
@@ -121,135 +107,81 @@ export default function useSettingsActions() {
         const restoreOperation = Symbol("restore-purchases");
         activeRestoreRef.current = restoreOperation;
         const isCurrentRestore = () =>
+            mountedRef.current &&
             activeRestoreRef.current === restoreOperation &&
             currentUserIdRef.current === userId &&
             useSubscriptionStatusStore.getState().userId === userId;
 
         try {
             setRestoringUserId(userId);
-            const customerInfo = await runRevenueCatOperationForUser(
+            const customerInfo = await runRevenueCatActionForUser(
                 userId,
                 () => Purchases.restorePurchases(),
-                isCurrentRestore
+                isCurrentRestore,
             );
-            if (!customerInfo || !isCurrentRestore()) return;
-            setLinkedElsewhereUser(null);
-            requestRevenueCatIdentitySync();
-
-            const hasActiveClientSubscription = hasActiveRevenueCatSubscription(customerInfo);
-            let reconciliationStatus: Awaited<
-                ReturnType<typeof reconcileObservedSubscriptionState>
-            >["status"] | null = null;
-            let reconciliationError: unknown = null;
-
-            try {
-                const storeState = useSubscriptionStatusStore.getState();
-                const shouldForceRefresh =
-                    !hasActiveClientSubscription &&
-                    storeState.userId === userId &&
-                    storeState.hasActiveSubscription === true;
-                const reconciliationResult = await reconcileObservedSubscriptionState({
-                    userId,
-                    observedActive: hasActiveClientSubscription,
-                    refresh: shouldForceRefresh,
-                    observationKey: getRevenueCatSubscriptionFingerprint(customerInfo),
-                });
-                if (!isCurrentRestore()) return;
-
-                reconciliationStatus = reconciliationResult.status;
-            } catch (error) {
-                if (!isCurrentRestore()) return;
-
-                reconciliationError = error;
-
-                if (__DEV__) {
-                    console.warn("Failed to reconcile subscription state after restore", error);
-                }
+            if (!customerInfo || !isCurrentRestore()) {
+                return;
             }
 
-            if (isSubscriptionReconciliationDeletionInProgress(reconciliationError)) {
+            const offeringStore = useRevenueCatOfferingStore.getState();
+            offeringStore.setLinkedElsewhereUser(null);
+            offeringStore.requestIdentitySync();
+
+            const reconciliation = await reconcileRevenueCatCustomerInfo({
+                userId,
+                customerInfo,
+                isCurrent: isCurrentRestore,
+                forceRefreshWhenInactive: true,
+                sessionChangedMessage: RESTORE_SESSION_CHANGED_MESSAGE,
+                devErrorContext: "Failed to reconcile subscription state after restore",
+            });
+
+            if (reconciliation.type !== "completed") {
+                return;
+            }
+
+            if (reconciliation.error) {
                 triggerWarningHaptic();
                 Alert.alert(
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
+                    reconciliation.observedActive ? "Purchases restored" : "Restore completed",
+                    reconciliation.observedActive
+                        ? "Your subscription was found, but SAPO could not verify it yet. Please try restoring again shortly."
+                        : "Purchases were restored, but SAPO could not verify your subscription status. Please try again shortly.",
                 );
                 return;
             }
 
-            if (isSubscriptionReconciliationAuthMismatch(reconciliationError)) {
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                    RESTORE_SESSION_CHANGED_MESSAGE
-                );
-                return;
-            }
-
-            if (reconciliationError) {
-                if (!hasActiveClientSubscription) {
-                    triggerWarningHaptic();
-                    Alert.alert(
-                        "Restore completed",
-                        "Purchases were restored, but SAPO could not verify your subscription status. Please try again shortly."
-                    );
-                    return;
-                }
-
-                triggerWarningHaptic();
-                Alert.alert(
-                    "Purchases restored",
-                    "Your subscription was found, but SAPO could not verify it yet. Please try restoring again shortly."
-                );
-                return;
-            }
-
-            if (
-                !reconciliationStatus ||
-                useSubscriptionStatusStore.getState().userId !== userId
-            ) {
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                    RESTORE_SESSION_CHANGED_MESSAGE
-                );
-                return;
-            }
-
-            if (reconciliationStatus === "active") {
+            if (reconciliation.status === "active") {
                 triggerStrongImpactHaptic();
                 Alert.alert("Purchases restored", "Your subscription is active on this account.");
                 return;
             }
 
-            if (isPendingSubscriptionReconciliation(reconciliationStatus)) {
+            if (isPendingSubscriptionReconciliation(reconciliation.status)) {
                 triggerWarningHaptic();
                 Alert.alert(
                     "Purchases restored",
-                    "Your subscription was found and is still syncing to SAPO. Please check again shortly."
+                    "Your subscription was found and is still syncing to SAPO. Please check again shortly.",
                 );
                 return;
             }
 
             triggerWarningHaptic();
-            Alert.alert("No purchases found", "No active subscriptions were found for this account.");
+            Alert.alert(
+                "No purchases found",
+                "No active subscriptions were found for this account.",
+            );
         } catch (error) {
-            if (!isCurrentRestore()) return;
+            if (!isCurrentRestore()) {
+                return;
+            }
 
             if (isReceiptAlreadyInUseRevenueCatError(error)) {
-                if (useSubscriptionStatusStore.getState().userId !== userId) {
-                    triggerWarningHaptic();
-                    Alert.alert(
-                        SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                        RESTORE_SESSION_CHANGED_MESSAGE
-                    );
-                    return;
-                }
-
-                setLinkedElsewhereUser(userId);
+                useRevenueCatOfferingStore.getState().setLinkedElsewhereUser(userId);
                 triggerWarningHaptic();
                 Alert.alert(
                     SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
-                    getSubscriptionLinkedElsewhereMessage(storeAccountLabel)
+                    getSubscriptionLinkedElsewhereMessage(STORE_ACCOUNT_LABEL),
                 );
                 return;
             }
@@ -263,39 +195,30 @@ export default function useSettingsActions() {
         } finally {
             if (activeRestoreRef.current === restoreOperation) {
                 activeRestoreRef.current = null;
-                setRestoringUserId(null);
+                if (mountedRef.current) {
+                    setRestoringUserId(null);
+                }
             }
         }
-    }, [
-        canUseRevenueCat,
-        isPending,
-        isRestoringPurchases,
-        isSigningOut,
-        requestRevenueCatIdentitySync,
-        setLinkedElsewhereUser,
-        storeAccountLabel,
-        userId,
-    ]);
+    }, [isRestorePurchasesDisabled, userId]);
 
     const handleManageSubscription = useCallback(async () => {
-        if (
-            isPending ||
-            isSigningOut ||
-            isManagingSubscription ||
-            !userId ||
-            !isRevenueCatSupportedPlatform ||
-            !canUseRevenueCat
-        ) {
+        if (isManageSubscriptionDisabled || activeManageRef.current !== null || !userId) {
             return;
         }
 
-        const isCurrentManagement = () => currentUserIdRef.current === userId;
+        const manageOperation = Symbol("manage-subscription");
+        activeManageRef.current = manageOperation;
+        const isCurrentManagement = () =>
+            mountedRef.current &&
+            activeManageRef.current === manageOperation &&
+            currentUserIdRef.current === userId;
 
         try {
             setIsManagingSubscription(true);
             const didOpenManagement = await openRevenueCatManagementUrl(
                 userId,
-                isCurrentManagement
+                isCurrentManagement,
             );
 
             if (!isCurrentManagement()) {
@@ -305,7 +228,7 @@ export default function useSettingsActions() {
             if (!didOpenManagement) {
                 Alert.alert(
                     "No active subscription",
-                    `We could not find an active ${storeAccountLabel} subscription to manage for this account.`
+                    `We could not find an active ${STORE_ACCOUNT_LABEL} subscription to manage for this account.`,
                 );
             }
         } catch (error) {
@@ -319,19 +242,17 @@ export default function useSettingsActions() {
 
             Alert.alert("Unable to open subscription settings", MANAGE_SUBSCRIPTION_ERROR_MESSAGE);
         } finally {
-            setIsManagingSubscription(false);
+            if (activeManageRef.current === manageOperation) {
+                activeManageRef.current = null;
+                if (mountedRef.current) {
+                    setIsManagingSubscription(false);
+                }
+            }
         }
-    }, [
-        canUseRevenueCat,
-        isManagingSubscription,
-        isPending,
-        isSigningOut,
-        storeAccountLabel,
-        userId,
-    ]);
+    }, [isManageSubscriptionDisabled, userId]);
 
     const handleSignOut = useCallback(async () => {
-        if (isPending || isSigningOut || isManagingSubscription) {
+        if (isPending || isSigningOutRef.current || activeManageRef.current !== null) {
             return;
         }
 
@@ -340,17 +261,24 @@ export default function useSettingsActions() {
             setRestoringUserId(null);
         }
 
+        isSigningOutRef.current = true;
         triggerLightImpactHaptic();
 
         try {
             setIsSigningOut(true);
             await signOutCurrentSession();
-            router.dismissTo(APP_ROUTES.HOME);
+            resetSessionTranslationState();
+            if (mountedRef.current) {
+                router.dismissTo(APP_ROUTES.HOME);
+            }
         } catch {
-            Alert.alert("Something went wrong", "Unable to sign out. Please try again.");
-            setIsSigningOut(false);
+            isSigningOutRef.current = false;
+            if (mountedRef.current) {
+                Alert.alert("Something went wrong", "Unable to sign out. Please try again.");
+                setIsSigningOut(false);
+            }
         }
-    }, [isManagingSubscription, isPending, isSigningOut, router]);
+    }, [isPending, router]);
 
     return {
         handleManageSubscription,

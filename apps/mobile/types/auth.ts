@@ -1,3 +1,3 @@
-export type SocialProvider = 'google' | 'apple';
+export type SocialProvider = "google" | "apple";
 
-export type SignInMethod = SocialProvider | 'demo';
+export type SignInMethod = SocialProvider | "demo";

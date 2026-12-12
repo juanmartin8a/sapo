@@ -11,7 +11,7 @@ export default function useSubscriptionAccess() {
     const subscriptionUserId = useSubscriptionStatusStore((state) => state.userId);
     const subscriptionStatus = useSubscriptionStatusStore((state) => state.status);
     const storedHasActiveSubscription = useSubscriptionStatusStore(
-        (state) => state.hasActiveSubscription
+        (state) => state.hasActiveSubscription,
     );
     const hasActiveSubscription = getEffectiveSubscriptionStatus({
         authStatus,
@@ -30,7 +30,7 @@ export default function useSubscriptionAccess() {
         onlineAccessBlockReason: getOnlineAccessBlockReason(
             authStatus,
             hasActiveSubscription,
-            isCurrentUserActivating
+            isCurrentUserActivating,
         ),
         isActivating: isCurrentUserActivating,
         isConfirmedInactive: isSubscriptionConfirmedInactive({

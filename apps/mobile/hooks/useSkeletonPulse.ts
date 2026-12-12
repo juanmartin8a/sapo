@@ -1,10 +1,7 @@
 import { useEffect, useState } from "react";
 import { Animated } from "react-native";
 
-import {
-    UI_SKELETON_PULSE_DURATION,
-    UI_SKELETON_PULSE_MIN_OPACITY,
-} from "@/constants/ui";
+import { UI_SKELETON_PULSE_DURATION, UI_SKELETON_PULSE_MIN_OPACITY } from "@/constants/ui";
 
 export default function useSkeletonPulse(isActive: boolean) {
     const [opacity] = useState(() => new Animated.Value(1));
@@ -27,7 +24,7 @@ export default function useSkeletonPulse(isActive: boolean) {
                     duration: UI_SKELETON_PULSE_DURATION,
                     useNativeDriver: true,
                 }),
-            ])
+            ]),
         );
 
         animation.start();

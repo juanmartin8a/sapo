@@ -1,6 +1,6 @@
-import { ABORT_ERROR_NAME } from "@/constants/errors";
-import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@/constants/subscription";
 import { HTTP_ROUTES } from "@sapo/backend/constants/http";
+import { SUBSCRIPTION_QUOTA_ERROR_CODES } from "@sapo/backend/constants/subscriptions";
+import { ABORT_ERROR_NAME } from "@sapo/client-core/constants/errors";
 import { getConvexAccessToken } from "@/lib/auth-client";
 import { getRequiredConvexSiteUrl } from "@/lib/client-config";
 
@@ -51,7 +51,7 @@ class SubscriptionReconciliationError extends Error {
 }
 
 function isSubscriptionReconciliationResult(
-    value: unknown
+    value: unknown,
 ): value is SubscriptionReconciliationResult {
     if (!value || typeof value !== "object") {
         return false;
@@ -71,7 +71,7 @@ function isSubscriptionReconciliationResult(
 }
 
 export function isPendingSubscriptionReconciliation(
-    status: SubscriptionReconciliationStatus | null | undefined
+    status: SubscriptionReconciliationStatus | null | undefined,
 ) {
     return status === SUBSCRIPTION_RECONCILIATION_STATUSES.ACTIVATING;
 }
@@ -89,10 +89,7 @@ async function requestReconciliation({
     }
 
     const abortController = new AbortController();
-    const timeoutId = setTimeout(
-        () => abortController.abort(),
-        RECONCILIATION_REQUEST_TIMEOUT_MS
-    );
+    const timeoutId = setTimeout(() => abortController.abort(), RECONCILIATION_REQUEST_TIMEOUT_MS);
 
     try {
         const response = await fetch(
@@ -110,15 +107,13 @@ async function requestReconciliation({
                     ...(refresh ? { refresh: true } : {}),
                 }),
                 signal: abortController.signal,
-            }
+            },
         );
         const responseText = await response.text();
         let parsedResponse: unknown = null;
 
         try {
-            parsedResponse = responseText
-                ? JSON.parse(responseText)
-                : null;
+            parsedResponse = responseText ? JSON.parse(responseText) : null;
         } catch {
             parsedResponse = null;
         }
@@ -128,18 +123,18 @@ async function requestReconciliation({
                 parsedResponse &&
                 typeof parsedResponse === "object" &&
                 typeof (parsedResponse as Record<string, unknown>).error === "string"
-                ? (parsedResponse as Record<string, unknown>).error as string
-                : undefined;
+                    ? ((parsedResponse as Record<string, unknown>).error as string)
+                    : undefined;
             throw new SubscriptionReconciliationError(
                 errorCode ?? `Subscription reconciliation failed with status ${response.status}`,
                 response.status,
-                errorCode
+                errorCode,
             );
         }
 
         return parsedResponse;
     } catch (error) {
-        if ((error as Error).name === ABORT_ERROR_NAME) {
+        if (error instanceof Error && error.name === ABORT_ERROR_NAME) {
             throw new SubscriptionReconciliationError("Subscription reconciliation timed out", 408);
         }
 
@@ -166,7 +161,7 @@ export function isSubscriptionReconciliationAuthMismatch(error: unknown) {
 }
 
 export function reconcileObservedSubscriptionState(
-    options: ReconcileObservedSubscriptionStateOptions
+    options: ReconcileObservedSubscriptionStateOptions,
 ): Promise<SubscriptionReconciliationResult> {
     const userId = options.userId.trim();
 
@@ -186,14 +181,13 @@ export function reconcileObservedSubscriptionState(
     }
 
     const previousPromise = activeReconciliation?.promise;
-    const promise = (previousPromise
-        ? previousPromise.catch(() => null)
-        : Promise.resolve(null)
-    ).then(() => requestReconciliation({ ...options, userId })).finally(() => {
-        if (activeReconciliations.get(userId)?.promise === promise) {
-            activeReconciliations.delete(userId);
-        }
-    });
+    const promise = (previousPromise ? previousPromise.catch(() => null) : Promise.resolve(null))
+        .then(() => requestReconciliation({ ...options, userId }))
+        .finally(() => {
+            if (activeReconciliations.get(userId)?.promise === promise) {
+                activeReconciliations.delete(userId);
+            }
+        });
 
     activeReconciliations.set(userId, {
         observationKey,

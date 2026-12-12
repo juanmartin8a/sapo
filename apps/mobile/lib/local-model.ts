@@ -1,41 +1,49 @@
-import { getLocalTranslationModelById } from "@/constants/localModelCatalog";
+import { ABORT_ERROR_NAME } from "@sapo/client-core/constants/errors";
+import {
+    getLocalTranslationModelById,
+    LOCAL_MODELS_MOBILE_ONLY_ERROR,
+} from "@/constants/localModels";
 import type {
     LocalModelDownloadProgress,
     LocalModelStatus,
     LocalTranslationModelId,
     SelectedLocalTranslationModelId,
 } from "@/types/localModels";
-import { ABORT_ERROR_NAME } from "@/constants/errors";
-import { LOCAL_MODELS_MOBILE_ONLY_ERROR } from "@/constants/localModels";
 
-export const setSelectedLocalTranslationModelId = (_modelId: SelectedLocalTranslationModelId) => {};
+export function setSelectedLocalTranslationModelId(_modelId: SelectedLocalTranslationModelId) {}
 
-const getUnsupportedStatus = (modelId: LocalTranslationModelId): LocalModelStatus => ({
-    supported: false,
-    isDownloaded: false,
-    downloadedBytes: 0,
-    expectedBytes: getLocalTranslationModelById(modelId).sizeBytes,
-    availableBytes: null,
-});
+function getUnsupportedStatus(modelId: LocalTranslationModelId): LocalModelStatus {
+    return {
+        supported: false,
+        isDownloaded: false,
+        downloadedBytes: 0,
+        expectedBytes: getLocalTranslationModelById(modelId).sizeBytes,
+        availableBytes: null,
+    };
+}
 
-export const isLocalModelSupported = (): boolean => false;
-
-export const isLocalModelAbortError = (error: unknown) => {
+export function isLocalModelAbortError(error: unknown) {
     return error instanceof Error && error.name === ABORT_ERROR_NAME;
-};
+}
 
-export const getLocalModelStatus = async (
-    modelId: LocalTranslationModelId
-): Promise<LocalModelStatus> => getUnsupportedStatus(modelId);
+export async function getLocalModelStatus(
+    modelId: LocalTranslationModelId,
+): Promise<LocalModelStatus> {
+    return getUnsupportedStatus(modelId);
+}
 
-export const isLocalModelDownloaded = async (_modelId?: SelectedLocalTranslationModelId): Promise<boolean> => false;
+export async function isLocalModelDownloaded(
+    _modelId?: SelectedLocalTranslationModelId,
+): Promise<boolean> {
+    return false;
+}
 
-export const deleteLocalModel = async (_modelId?: SelectedLocalTranslationModelId) => undefined;
+export async function deleteLocalModel(_modelId?: SelectedLocalTranslationModelId): Promise<void> {}
 
-export const createLocalModelDownload = (
+export function createLocalModelDownload(
     _onProgress: (progress: LocalModelDownloadProgress) => void,
-    _modelId: LocalTranslationModelId
-) => {
+    _modelId: LocalTranslationModelId,
+) {
     const start = async (): Promise<LocalModelStatus> => {
         throw new Error(LOCAL_MODELS_MOBILE_ONLY_ERROR);
     };
@@ -43,4 +51,4 @@ export const createLocalModelDownload = (
     const cancel = async () => undefined;
 
     return { start, cancel };
-};
+}

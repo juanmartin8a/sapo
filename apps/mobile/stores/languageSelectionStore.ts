@@ -1,34 +1,57 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 
-import { DEFAULT_SOURCE_LANGUAGE_ID, DEFAULT_TARGET_LANGUAGE_ID } from "@/constants/languages";
+import {
+    DEFAULT_SOURCE_LANGUAGE_ID,
+    DEFAULT_TARGET_LANGUAGE_ID,
+    languages,
+    languagesPlusAutoDetect,
+} from "@sapo/client-core/constants/languages";
 
-interface LanguageSelectionStoreState {
-    selectedIndex0: number,
-    selectedIndex1: number,
+type LanguageSelectionStoreState = {
+    sourceLanguageId: number;
+    targetLanguageId: number;
     respellLanguage: string;
+    selectSourceLanguage: (id: number) => void;
+    selectTargetLanguage: (id: number) => void;
     selectRespellLanguage: (language: string) => void;
+};
 
-    selectLanguage: (forInput: boolean, index: number) => void,
+export function resolveSelectedLanguages(state: {
+    sourceLanguageId: number;
+    targetLanguageId: number;
+}) {
+    const inputLanguage =
+        languagesPlusAutoDetect[state.sourceLanguageId as keyof typeof languagesPlusAutoDetect] ??
+        languagesPlusAutoDetect[DEFAULT_SOURCE_LANGUAGE_ID];
+    const targetLanguage =
+        languages[state.targetLanguageId as keyof typeof languages] ??
+        languages[DEFAULT_TARGET_LANGUAGE_ID];
+
+    return { inputLanguage, targetLanguage };
 }
 
 const useLanguageSelectionStore = create<LanguageSelectionStoreState>((set, get) => ({
+    sourceLanguageId: DEFAULT_SOURCE_LANGUAGE_ID,
+    targetLanguageId: DEFAULT_TARGET_LANGUAGE_ID,
     respellLanguage: "Source",
-    selectRespellLanguage: (respellLanguage) => set({ respellLanguage }),
-    selectedIndex0: DEFAULT_SOURCE_LANGUAGE_ID, // for input languages
-    selectedIndex1: DEFAULT_TARGET_LANGUAGE_ID, // for target languages
-
-    selectLanguage: (forInput: boolean, index: number) => {
-        if (forInput) {
-            if (get().selectedIndex0 === index) {
-                return;
-            }
-            return set({ selectedIndex0: index })
-        }
-        if (get().selectedIndex1 === index) {
+    selectSourceLanguage: (sourceLanguageId) => {
+        if (get().sourceLanguageId === sourceLanguageId) {
             return;
         }
-        return set({ selectedIndex1: index })
+        set({ sourceLanguageId });
     },
-}))
+    selectTargetLanguage: (targetLanguageId) => {
+        if (get().targetLanguageId === targetLanguageId) {
+            return;
+        }
+        set({ targetLanguageId });
+    },
+    selectRespellLanguage: (respellLanguage) => {
+        if (get().respellLanguage === respellLanguage) {
+            return;
+        }
+        set({ respellLanguage });
+    },
+}));
 
 export default useLanguageSelectionStore;

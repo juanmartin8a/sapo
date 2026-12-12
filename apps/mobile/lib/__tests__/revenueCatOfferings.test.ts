@@ -26,9 +26,10 @@ function subscriptionPackage(offeringIdentifier: string, productId = "sapo_month
 
 function loadOffering() {
     // Expo public configuration is captured when the integration module loads.
-    let result!: ReturnType<typeof import("../revenuecat")["getRevenueCatSubscriptionOffering"]>;
+    let result!: ReturnType<(typeof import("../revenuecat"))["getRevenueCatSubscriptionOffering"]>;
     jest.isolateModules(() => {
-        const { getRevenueCatSubscriptionOffering } = jest.requireActual<typeof import("../revenuecat")>("../revenuecat");
+        const { getRevenueCatSubscriptionOffering } =
+            jest.requireActual<typeof import("../revenuecat")>("../revenuecat");
         result = getRevenueCatSubscriptionOffering();
     });
     return result;
@@ -80,7 +81,7 @@ describe("RevenueCat offering selection", () => {
         const configuredPackage = subscriptionPackage("targeted");
         mockOfferings(
             [subscriptionPackage("targeted", "other_monthly"), configuredPackage],
-            subscriptionPackage("default")
+            subscriptionPackage("default"),
         );
 
         expect((await loadOffering()).subscriptionPackage).toBe(configuredPackage);
@@ -97,17 +98,23 @@ describe("RevenueCat offering selection", () => {
         expect(getProducts).not.toHaveBeenCalled();
     });
 
-    it.each([null, []])("keeps the explicit product fallback when current packages are %p", async (packages) => {
-        const fallbackProduct = subscriptionPackage("default").product;
-        mockOfferings(packages, subscriptionPackage("unassigned"));
-        getProducts.mockResolvedValue([fallbackProduct]);
+    it.each([null, []])(
+        "keeps the explicit product fallback when current packages are %p",
+        async (packages) => {
+            const fallbackProduct = subscriptionPackage("default").product;
+            mockOfferings(packages, subscriptionPackage("unassigned"));
+            getProducts.mockResolvedValue([fallbackProduct]);
 
-        await expect(loadOffering()).resolves.toEqual({
-            subscriptionPackage: null,
-            subscriptionProduct: fallbackProduct,
-        });
-        expect(getProducts).toHaveBeenCalledWith(["sapo_monthly"], Purchases.PRODUCT_CATEGORY.SUBSCRIPTION);
-    });
+            await expect(loadOffering()).resolves.toEqual({
+                subscriptionPackage: null,
+                subscriptionProduct: fallbackProduct,
+            });
+            expect(getProducts).toHaveBeenCalledWith(
+                ["sapo_monthly"],
+                Purchases.PRODUCT_CATEGORY.SUBSCRIPTION,
+            );
+        },
+    );
 
     it("does not select an arbitrary offering when there is no current offering or configured product", async () => {
         delete process.env.EXPO_PUBLIC_IOS_SUBSCRIPTION_PRODUCT_ID;

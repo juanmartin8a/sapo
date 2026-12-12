@@ -5,7 +5,7 @@ import { getRevenueCatSubscriptionOffering } from "@/lib/revenuecat";
 
 type RevenueCatOfferingStatus = "idle" | "loading" | "ready" | "error";
 
-interface RevenueCatOfferingStoreProps {
+type RevenueCatOfferingStoreState = {
     userId: string | null;
     linkedElsewhereUserId: string | null;
     identitySyncRequestId: number;
@@ -17,12 +17,12 @@ interface RevenueCatOfferingStoreProps {
     loadForUser: (userId: string | null) => Promise<void>;
     requestIdentitySync: () => void;
     setLinkedElsewhereUser: (userId: string | null) => void;
-}
+};
 
 let activeRequest: { userId: string | null; promise: Promise<void> } | null = null;
 let latestRequestId = 0;
 
-const useRevenueCatOfferingStore = create<RevenueCatOfferingStoreProps>((set) => ({
+const useRevenueCatOfferingStore = create<RevenueCatOfferingStoreState>((set) => ({
     userId: null,
     linkedElsewhereUserId: null,
     identitySyncRequestId: 0,
@@ -48,8 +48,7 @@ const useRevenueCatOfferingStore = create<RevenueCatOfferingStoreProps>((set) =>
         const requestId = ++latestRequestId;
         set((state) => ({
             userId,
-            linkedElsewhereUserId:
-                state.linkedElsewhereUserId === userId ? userId : null,
+            linkedElsewhereUserId: state.linkedElsewhereUserId === userId ? userId : null,
             status: "loading",
             subscriptionPackage: state.userId === userId ? state.subscriptionPackage : null,
             subscriptionProduct: state.userId === userId ? state.subscriptionProduct : null,

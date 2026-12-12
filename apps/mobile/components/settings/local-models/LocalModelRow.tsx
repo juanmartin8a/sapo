@@ -1,4 +1,3 @@
-import useThemeStyles from '@/hooks/useThemeStyles';
 import { Column, RNHostView, Row, Spacer, Text } from "@expo/ui";
 import { font, listRowBackground } from "@expo/ui/swift-ui/modifiers";
 import { ActivityIndicator, Platform, Pressable, StyleSheet } from "react-native";
@@ -11,17 +10,14 @@ import {
     SETTINGS_ROW_CONTENT_SPACING,
 } from "@/constants/settings";
 import { UI_DISABLED_OPACITY } from "@/constants/ui";
-import type {
-    LocalModelDownloadProgress,
-    LocalModelStatus,
-    LocalTranslationModel,
-} from "@/types/localModels";
+import { useAppTheme } from "@/providers/AppThemeProvider";
+import useLocalModelStore from "@/stores/localModelStore";
+import type { LocalModelStatus, LocalTranslationModel } from "@/types/localModels";
 import { formatBytes } from "@/utils/formatBytes";
 
 interface LocalModelRowProps {
     model: LocalTranslationModel;
     status?: LocalModelStatus;
-    progress?: LocalModelDownloadProgress;
     isDownloaded: boolean;
     isDownloading: boolean;
     isDeleting: boolean;
@@ -40,7 +36,6 @@ const footnoteFontModifiers = isIOS
 export default function LocalModelRow({
     model,
     status,
-    progress,
     isDownloaded,
     isDownloading,
     isDeleting,
@@ -49,7 +44,10 @@ export default function LocalModelRow({
     onCancelDownload,
     onDelete,
 }: LocalModelRowProps) {
-    const { styles, scheme, settingsColors } = useThemeStyles(createStyles);
+    const { scheme, settingsColors } = useAppTheme();
+    const progress = useLocalModelStore((state) =>
+        isDownloading ? state.downloadProgressByModelId[model.id] : undefined,
+    );
     const modelSizeText = isDownloading
         ? progress?.phase === "finalizing"
             ? "Finalizing..."
@@ -75,7 +73,9 @@ export default function LocalModelRow({
             alignment="center"
             spacing={SETTINGS_ROW_CONTENT_SPACING}
             style={{ width: "100%" }}
-            modifiers={isIOS && scheme === 'dark' ? [listRowBackground(settingsColors.surface)] : undefined}
+            modifiers={
+                isIOS && scheme === "dark" ? [listRowBackground(settingsColors.surface)] : undefined
+            }
         >
             <Column spacing={2}>
                 <Text
@@ -128,17 +128,9 @@ export default function LocalModelRow({
                     ) : isDeleting ? (
                         <ActivityIndicator color={settingsColors.primaryText} size="small" />
                     ) : isDownloaded ? (
-                        <TrashIcon
-                            width={20}
-                            height={20}
-                            stroke={settingsColors.destructiveText}
-                        />
+                        <TrashIcon width={20} height={20} stroke={settingsColors.destructiveText} />
                     ) : (
-                        <DownloadIcon
-                            width={20}
-                            height={20}
-                            stroke={settingsColors.primaryText}
-                        />
+                        <DownloadIcon width={20} height={20} stroke={settingsColors.primaryText} />
                     )}
                 </Pressable>
             </RNHostView>
@@ -146,7 +138,7 @@ export default function LocalModelRow({
     );
 }
 
-const createStyles = () => StyleSheet.create({
+const styles = StyleSheet.create({
     iconButton: {
         alignItems: "center",
         height: 36,

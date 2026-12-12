@@ -1,21 +1,25 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Text } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    ActivityIndicator,
+    Alert,
+    Linking,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+} from "react-native";
 import { useRouter } from "expo-router";
 import Purchases from "react-native-purchases";
 
+import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from "@sapo/client-core/constants/legal";
 import SubscriptionPlanCard from "@/components/settings/subscription/SubscriptionPlanCard";
 import {
     formatDisplayPrice,
     getPackageBillingPeriodLabel,
-    getPackageRenewalPeriodLabel,
     isPurchaseCancelledError,
 } from "@/components/settings/subscription/subscriptionDisplay";
 import SettingsScrollView from "@/components/settings/ui/SettingsScrollView";
-import { PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from "@/constants/legal";
 import { APP_ROUTES } from "@/constants/routes";
-import { useAuthState } from "@/providers/AuthStateProvider";
 import {
     SETTINGS_SCREEN_BOTTOM_PADDING,
     SETTINGS_SCREEN_HORIZONTAL_PADDING,
@@ -23,37 +27,41 @@ import {
 import {
     getStoreAccountLabel,
     getSubscriptionLinkedElsewhereMessage,
-    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
-    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE,
     SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
     SUBSCRIPTION_PLAN_DISPLAY_NAMES,
-    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
 } from "@/constants/subscription";
+import type { AppTheme } from "@/constants/theme";
+import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
+import useThemeStyles from "@/hooks/useThemeStyles";
+import { triggerErrorHaptic, triggerLightImpactHaptic, triggerWarningHaptic } from "@/lib/haptics";
 import {
-    getRevenueCatSubscriptionFingerprint,
-    hasActiveRevenueCatSubscription,
+    getRevenueCatCustomerInfo,
     hasRevenueCatConfig,
     isReceiptAlreadyInUseRevenueCatError,
     isRevenueCatSupportedPlatform,
-    runRevenueCatOperationForUser,
+    runRevenueCatActionForUser,
 } from "@/lib/revenuecat";
-import {
-    isSubscriptionReconciliationAuthMismatch,
-    isSubscriptionReconciliationDeletionInProgress,
-    isPendingSubscriptionReconciliation,
-    reconcileObservedSubscriptionState,
-    type SubscriptionReconciliationStatus,
-} from "@/lib/subscription-reconciliation";
+import { reconcileRevenueCatCustomerInfo } from "@/lib/subscription-operation";
+import { isPendingSubscriptionReconciliation } from "@/lib/subscription-reconciliation";
+import { useAuthState } from "@/providers/AuthStateProvider";
 import useRevenueCatOfferingStore from "@/stores/revenueCatOfferingStore";
 import useSubscriptionStatusStore from "@/stores/subscriptionStatusStore";
-import { triggerErrorHaptic, triggerLightImpactHaptic, triggerWarningHaptic } from "@/lib/haptics";
-import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
 
 const PURCHASE_ERROR_MESSAGE = "Unable to complete the purchase. Please try again.";
 const SUBSCRIPTION_SYNC_PENDING_MESSAGE =
     "Your purchase was completed and is still syncing to SAPO. Please check again shortly.";
 const SUBSCRIPTION_SESSION_CHANGED_MESSAGE =
     "Your account changed while syncing the subscription. Please sign in again and retry.";
+
+const STORE_ACCOUNT_LABEL = getStoreAccountLabel(Platform.OS);
+
+function openExternalUrl(url: string) {
+    void Linking.openURL(url).catch((error) => {
+        if (__DEV__) {
+            console.warn("Unable to open URL", url, error);
+        }
+    });
+}
 
 export default function SubscriptionScreen() {
     const { styles, settingsColors } = useThemeStyles(createStyles);
@@ -66,32 +74,29 @@ export default function SubscriptionScreen() {
     } = useSubscriptionAccess();
     const [purchasingUserId, setPurchasingUserId] = useState<string | null>(null);
     const activePurchaseRef = useRef<symbol | null>(null);
+    const mountedRef = useRef(true);
     const currentUserIdRef = useRef(userId);
     const offeringUserId = useRevenueCatOfferingStore((state) => state.userId);
     const providerLinkedElsewhereUserId = useRevenueCatOfferingStore(
-        (state) => state.linkedElsewhereUserId
-    );
-    const setLinkedElsewhereUser = useRevenueCatOfferingStore(
-        (state) => state.setLinkedElsewhereUser
+        (state) => state.linkedElsewhereUserId,
     );
     const offeringStatus = useRevenueCatOfferingStore((state) => state.status);
-    const storedSubscriptionPackage = useRevenueCatOfferingStore((state) => state.subscriptionPackage);
-    const storedSubscriptionProduct = useRevenueCatOfferingStore((state) => state.subscriptionProduct);
-    const loadRevenueCatOffering = useRevenueCatOfferingStore((state) => state.loadForUser);
-    const requestRevenueCatIdentitySync = useRevenueCatOfferingStore(
-        (state) => state.requestIdentitySync
+    const storedSubscriptionPackage = useRevenueCatOfferingStore(
+        (state) => state.subscriptionPackage,
+    );
+    const storedSubscriptionProduct = useRevenueCatOfferingStore(
+        (state) => state.subscriptionProduct,
     );
     const subscriptionPackage = offeringUserId === userId ? storedSubscriptionPackage : null;
     const subscriptionProduct = offeringUserId === userId ? storedSubscriptionProduct : null;
     const hasActiveSubscription = effectiveSubscriptionStatus === true;
     const isPurchasing = Boolean(userId && purchasingUserId === userId);
     const isSubscriptionLinkedElsewhere = Boolean(
-        userId && providerLinkedElsewhereUserId === userId
+        userId && providerLinkedElsewhereUserId === userId,
     );
-    const canUseRevenueCat = hasRevenueCatConfig();
-    const storeAccountLabel = getStoreAccountLabel(Platform.OS);
     const isOfferingForCurrentUser = offeringUserId === userId;
     const hasLoadedPlan = Boolean(subscriptionPackage || subscriptionProduct);
+    const canUseRevenueCat = hasRevenueCatConfig();
     const isWaitingForPlan =
         isRevenueCatSupportedPlatform &&
         canUseRevenueCat &&
@@ -106,104 +111,63 @@ export default function SubscriptionScreen() {
         !hasLoadedPlan &&
         offeringStatus === "error";
 
-    const showSubscriptionLinkedElsewhereAlert = useCallback(() => {
-        Alert.alert(
-            SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
-            getSubscriptionLinkedElsewhereMessage(storeAccountLabel)
-        );
-    }, [storeAccountLabel]);
-
-    const isCurrentSubscriptionUser = useCallback(() => {
-        return Boolean(
-            userId &&
-            currentUserIdRef.current === userId &&
-            useSubscriptionStatusStore.getState().userId === userId
-        );
-    }, [userId]);
-
     useEffect(() => {
         currentUserIdRef.current = userId;
     }, [userId]);
 
     useEffect(() => {
+        mountedRef.current = true;
         return () => {
+            mountedRef.current = false;
             activePurchaseRef.current = null;
         };
     }, []);
 
     const displayPrice = formatDisplayPrice(
-        subscriptionPackage?.product.priceString ?? subscriptionProduct?.priceString
+        subscriptionPackage?.product.priceString ?? subscriptionProduct?.priceString,
     );
-    const billingPeriodLabel = useMemo(() => {
-        return getPackageBillingPeriodLabel(subscriptionPackage, subscriptionProduct);
-    }, [subscriptionPackage, subscriptionProduct]);
-    const renewalPeriodLabel = useMemo(() => {
-        return getPackageRenewalPeriodLabel(subscriptionPackage, subscriptionProduct);
-    }, [subscriptionPackage, subscriptionProduct]);
-
-    const buttonLabel = useMemo(() => {
-        if (!isRevenueCatSupportedPlatform) {
-            return "Available on iOS and Android";
-        }
-
-        if (!canUseRevenueCat) {
-            return "Subscription unavailable";
-        }
-
-        if (authStatus === "signed_out") {
-            return "Sign in to subscribe";
-        }
-
-        if (isSubscriptionLinkedElsewhere) {
-            return "Sign in to original account";
-        }
-
-        if (isSubscriptionUnresolved) {
-            return "Checking subscription...";
-        }
-
-        if (hasActiveSubscription) {
-            return "Subscribed";
-        }
-
-        if (!userId) {
-            return "Checking subscription...";
-        }
-
-        if (isActivatingSubscription) {
-            return "Activating subscription...";
-        }
-
-        if (!subscriptionPackage && !subscriptionProduct) {
-            return "No plans available";
-        }
-
-        return `Get ${SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT}`;
-    }, [
-        canUseRevenueCat,
-        authStatus,
-        hasActiveSubscription,
-        isActivatingSubscription,
-        isSubscriptionLinkedElsewhere,
-        isSubscriptionUnresolved,
+    const billingPeriodLabel = getPackageBillingPeriodLabel(
         subscriptionPackage,
         subscriptionProduct,
-        userId,
-    ]);
+    );
+    const renewalPeriodLabel = billingPeriodLabel.replace("/ ", "every ");
+
+    const buttonLabel = !isRevenueCatSupportedPlatform
+        ? "Available on iOS and Android"
+        : !canUseRevenueCat
+          ? "Subscription unavailable"
+          : authStatus === "signed_out"
+            ? "Sign in to subscribe"
+            : isSubscriptionLinkedElsewhere
+              ? "Sign in to original account"
+              : isSubscriptionUnresolved
+                ? "Checking subscription..."
+                : hasActiveSubscription
+                  ? "Subscribed"
+                  : !userId
+                    ? "Checking subscription..."
+                    : isActivatingSubscription
+                      ? "Activating subscription..."
+                      : !hasLoadedPlan
+                        ? "No plans available"
+                        : `Get ${SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT}`;
+
+    const canSignInToSubscribe =
+        authStatus === "signed_out" && isRevenueCatSupportedPlatform && canUseRevenueCat;
+    const isPurchaseBlocked =
+        !isRevenueCatSupportedPlatform ||
+        !canUseRevenueCat ||
+        !userId ||
+        !hasLoadedPlan ||
+        isPurchasing ||
+        isSubscriptionLinkedElsewhere ||
+        isSubscriptionUnresolved ||
+        isActivatingSubscription ||
+        hasActiveSubscription;
+    const isSubscribeDisabled = !canSignInToSubscribe && isPurchaseBlocked;
 
     const handleSubscribe = useCallback(async () => {
-        if (
-            !isRevenueCatSupportedPlatform ||
-            !canUseRevenueCat ||
-            !userId ||
-            (!subscriptionPackage && !subscriptionProduct) ||
-            isPurchasing ||
-            activePurchaseRef.current !== null ||
-            isSubscriptionLinkedElsewhere ||
-            isSubscriptionUnresolved ||
-            isActivatingSubscription ||
-            hasActiveSubscription
-        ) {
+        if (isPurchaseBlocked || activePurchaseRef.current !== null || !userId) {
             return;
         }
 
@@ -211,81 +175,53 @@ export default function SubscriptionScreen() {
         const purchaseOperation = Symbol("purchase-subscription");
         activePurchaseRef.current = purchaseOperation;
         const isCurrentPurchase = () =>
-            activePurchaseRef.current === purchaseOperation && isCurrentSubscriptionUser();
+            mountedRef.current &&
+            activePurchaseRef.current === purchaseOperation &&
+            currentUserIdRef.current === userId &&
+            useSubscriptionStatusStore.getState().userId === userId;
+        const clearLinkedElsewhere = () => {
+            useRevenueCatOfferingStore.getState().setLinkedElsewhereUser(null);
+        };
 
         try {
             setPurchasingUserId(userId);
 
-            const currentCustomerInfo = await runRevenueCatOperationForUser(
+            const currentCustomerInfo = await getRevenueCatCustomerInfo(userId, isCurrentPurchase);
+            if (!currentCustomerInfo || !isCurrentPurchase()) {
+                return;
+            }
+
+            const prePurchase = await reconcileRevenueCatCustomerInfo({
                 userId,
-                (customerInfo) => customerInfo,
-                isCurrentPurchase
-            );
-            if (!currentCustomerInfo || !isCurrentPurchase()) return;
-
-            const observedActiveBeforePurchase =
-                hasActiveRevenueCatSubscription(currentCustomerInfo);
-            let prePurchaseStatus: SubscriptionReconciliationStatus | null = null;
-            let prePurchaseError: unknown = null;
-
-            try {
-                const reconciliationResult = await reconcileObservedSubscriptionState({
-                    userId,
-                    observedActive: observedActiveBeforePurchase,
-                    observationKey: getRevenueCatSubscriptionFingerprint(currentCustomerInfo),
-                });
-                if (!isCurrentPurchase()) return;
-                prePurchaseStatus = reconciliationResult.status;
-            } catch (error) {
-                if (!isCurrentPurchase()) return;
-                prePurchaseError = error;
-
-                if (__DEV__) {
-                    console.warn("Failed to reconcile subscription before purchase", error);
-                }
-            }
-
-            if (isSubscriptionReconciliationDeletionInProgress(prePurchaseError)) {
-                setLinkedElsewhereUser(null);
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
-                );
+                customerInfo: currentCustomerInfo,
+                isCurrent: isCurrentPurchase,
+                sessionChangedMessage: SUBSCRIPTION_SESSION_CHANGED_MESSAGE,
+                devErrorContext: "Failed to reconcile subscription before purchase",
+                onHandledError: clearLinkedElsewhere,
+            });
+            if (prePurchase.type !== "completed") {
                 return;
             }
 
-            if (isSubscriptionReconciliationAuthMismatch(prePurchaseError)) {
-                setLinkedElsewhereUser(null);
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                    SUBSCRIPTION_SESSION_CHANGED_MESSAGE
-                );
-                return;
-            }
+            clearLinkedElsewhere();
 
-            setLinkedElsewhereUser(null);
-
-            if (prePurchaseStatus === "active") {
+            if (prePurchase.status === "active") {
                 Alert.alert(
                     "Subscription active",
-                    "Your SAPO subscription is already active on this account."
+                    "Your SAPO subscription is already active on this account.",
                 );
                 return;
             }
 
-            if (isPendingSubscriptionReconciliation(prePurchaseStatus)) {
+            if (
+                isPendingSubscriptionReconciliation(prePurchase.status) ||
+                prePurchase.observedActive
+            ) {
                 Alert.alert("Subscription pending", SUBSCRIPTION_SYNC_PENDING_MESSAGE);
                 return;
             }
 
-            if (observedActiveBeforePurchase) {
-                Alert.alert("Subscription pending", SUBSCRIPTION_SYNC_PENDING_MESSAGE);
-                return;
-            }
-
-            const customerInfo = await runRevenueCatOperationForUser(
+            const customerInfo = await runRevenueCatActionForUser(
                 userId,
                 async () => {
                     if (subscriptionPackage) {
@@ -293,105 +229,64 @@ export default function SubscriptionScreen() {
                     }
 
                     if (subscriptionProduct) {
-                        return (await Purchases.purchaseStoreProduct(subscriptionProduct)).customerInfo;
+                        return (await Purchases.purchaseStoreProduct(subscriptionProduct))
+                            .customerInfo;
                     }
 
                     return null;
                 },
-                isCurrentPurchase
+                isCurrentPurchase,
             );
-            if (!customerInfo || !isCurrentPurchase()) return;
-
-            const hasActiveClientSubscription = hasActiveRevenueCatSubscription(customerInfo);
-            let purchaseReconciliationStatus: SubscriptionReconciliationStatus | null = null;
-            let purchaseReconciliationError: unknown = null;
-
-            try {
-                const reconciliationResult = await reconcileObservedSubscriptionState({
-                    userId,
-                    observedActive: hasActiveClientSubscription,
-                    observationKey: getRevenueCatSubscriptionFingerprint(customerInfo),
-                });
-                if (!isCurrentPurchase()) return;
-                purchaseReconciliationStatus = reconciliationResult.status;
-            } catch (error) {
-                if (!isCurrentPurchase()) return;
-                purchaseReconciliationError = error;
-
-                if (__DEV__) {
-                    console.warn("Failed to reconcile subscription state after purchase", error);
-                }
-            }
-
-            if (isSubscriptionReconciliationDeletionInProgress(purchaseReconciliationError)) {
-                setLinkedElsewhereUser(null);
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_ALERT_TITLE,
-                    SUBSCRIPTION_DELETION_IN_PROGRESS_MESSAGE
-                );
+            if (!customerInfo || !isCurrentPurchase()) {
                 return;
             }
 
-            if (isSubscriptionReconciliationAuthMismatch(purchaseReconciliationError)) {
-                setLinkedElsewhereUser(null);
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                    SUBSCRIPTION_SESSION_CHANGED_MESSAGE
-                );
+            const postPurchase = await reconcileRevenueCatCustomerInfo({
+                userId,
+                customerInfo,
+                isCurrent: isCurrentPurchase,
+                sessionChangedMessage: SUBSCRIPTION_SESSION_CHANGED_MESSAGE,
+                devErrorContext: "Failed to reconcile subscription state after purchase",
+                onHandledError: clearLinkedElsewhere,
+            });
+            if (postPurchase.type !== "completed") {
                 return;
             }
 
-            setLinkedElsewhereUser(null);
-            if (purchaseReconciliationStatus && !isCurrentSubscriptionUser()) {
-                triggerWarningHaptic();
-                Alert.alert(
-                    SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                    SUBSCRIPTION_SESSION_CHANGED_MESSAGE
-                );
-                return;
-            }
+            const offeringStore = useRevenueCatOfferingStore.getState();
+            offeringStore.setLinkedElsewhereUser(null);
+            offeringStore.requestIdentitySync();
 
-            requestRevenueCatIdentitySync();
-
-            if (purchaseReconciliationStatus === "active") {
+            if (postPurchase.status === "active") {
                 Alert.alert("Subscription active", "Your SAPO subscription is now active.");
                 return;
             }
 
-            if (
-                purchaseReconciliationError ||
-                isPendingSubscriptionReconciliation(purchaseReconciliationStatus)
-            ) {
+            if (postPurchase.error || isPendingSubscriptionReconciliation(postPurchase.status)) {
                 Alert.alert("Purchase pending", SUBSCRIPTION_SYNC_PENDING_MESSAGE);
                 return;
             }
 
             Alert.alert(
                 "Purchase pending",
-                "The purchase was completed but your subscription could not be verified yet. Please restore purchases from Settings."
+                "The purchase was completed but your subscription could not be verified yet. Please restore purchases from Settings.",
             );
         } catch (error) {
-            if (!isCurrentPurchase()) return;
+            if (!isCurrentPurchase()) {
+                return;
+            }
 
             if (isPurchaseCancelledError(error)) {
                 return;
             }
 
             if (isReceiptAlreadyInUseRevenueCatError(error)) {
-                if (!isCurrentSubscriptionUser()) {
-                    triggerWarningHaptic();
-                    Alert.alert(
-                        SUBSCRIPTION_SESSION_CHANGED_ALERT_TITLE,
-                        SUBSCRIPTION_SESSION_CHANGED_MESSAGE
-                    );
-                    return;
-                }
-
-                setLinkedElsewhereUser(userId);
+                useRevenueCatOfferingStore.getState().setLinkedElsewhereUser(userId);
                 triggerWarningHaptic();
-                showSubscriptionLinkedElsewhereAlert();
+                Alert.alert(
+                    SUBSCRIPTION_LINKED_ELSEWHERE_ALERT_TITLE,
+                    getSubscriptionLinkedElsewhereMessage(STORE_ACCOUNT_LABEL),
+                );
                 return;
             }
 
@@ -404,50 +299,32 @@ export default function SubscriptionScreen() {
         } finally {
             if (activePurchaseRef.current === purchaseOperation) {
                 activePurchaseRef.current = null;
-                setPurchasingUserId(null);
+                if (mountedRef.current) {
+                    setPurchasingUserId(null);
+                }
             }
         }
-    }, [
-        canUseRevenueCat,
-        hasActiveSubscription,
-        isActivatingSubscription,
-        isPurchasing,
-        isSubscriptionLinkedElsewhere,
-        isSubscriptionUnresolved,
-        isCurrentSubscriptionUser,
-        requestRevenueCatIdentitySync,
-        showSubscriptionLinkedElsewhereAlert,
-        setLinkedElsewhereUser,
-        subscriptionPackage,
-        subscriptionProduct,
-        userId,
-    ]);
+    }, [isPurchaseBlocked, subscriptionPackage, subscriptionProduct, userId]);
 
-    const canSignInToSubscribe =
-        authStatus === "signed_out" && isRevenueCatSupportedPlatform && canUseRevenueCat;
-    const isSubscribeDisabled = !canSignInToSubscribe && (
-        !isRevenueCatSupportedPlatform ||
-        !canUseRevenueCat ||
-        !userId ||
-        (!subscriptionPackage && !subscriptionProduct) ||
-        isPurchasing ||
-        isSubscriptionLinkedElsewhere ||
-        isSubscriptionUnresolved ||
-        isActivatingSubscription ||
-        hasActiveSubscription
-    );
+    const handleSubscribePress = useCallback(() => {
+        if (canSignInToSubscribe) {
+            router.push(APP_ROUTES.AUTH);
+        } else {
+            void handleSubscribe();
+        }
+    }, [canSignInToSubscribe, handleSubscribe, router]);
 
     const handleOpenTermsOfUse = useCallback(() => {
-        void Linking.openURL(TERMS_OF_USE_URL);
+        openExternalUrl(TERMS_OF_USE_URL);
     }, []);
 
     const handleOpenPrivacyPolicy = useCallback(() => {
-        void Linking.openURL(PRIVACY_POLICY_URL);
+        openExternalUrl(PRIVACY_POLICY_URL);
     }, []);
 
     const handleRetryPlanLoad = useCallback(() => {
-        void loadRevenueCatOffering(userId);
-    }, [loadRevenueCatOffering, userId]);
+        void useRevenueCatOfferingStore.getState().loadForUser(userId);
+    }, [userId]);
 
     if (isWaitingForPlan) {
         return (
@@ -468,8 +345,12 @@ export default function SubscriptionScreen() {
             >
                 <Text style={styles.loadErrorText}>Unable to load subscription options.</Text>
                 <Pressable
+                    accessibilityRole="button"
                     onPress={handleRetryPlanLoad}
-                    style={({ pressed }) => [styles.retryButton, pressed && styles.retryButtonPressed]}
+                    style={({ pressed }) => [
+                        styles.retryButton,
+                        pressed && styles.retryButtonPressed,
+                    ]}
                 >
                     <Text style={styles.retryButtonText}>Try again</Text>
                 </Pressable>
@@ -486,17 +367,11 @@ export default function SubscriptionScreen() {
                 displayPrice={displayPrice}
                 billingPeriodLabel={billingPeriodLabel}
                 renewalPeriodLabel={renewalPeriodLabel}
-                storeAccountLabel={storeAccountLabel}
+                storeAccountLabel={STORE_ACCOUNT_LABEL}
                 buttonLabel={buttonLabel}
                 isPurchasing={isPurchasing}
                 isSubscribeDisabled={isSubscribeDisabled}
-                onSubscribe={() => {
-                    if (canSignInToSubscribe) {
-                        router.push(APP_ROUTES.AUTH);
-                    } else {
-                        void handleSubscribe();
-                    }
-                }}
+                onSubscribe={handleSubscribePress}
                 onOpenTermsOfUse={handleOpenTermsOfUse}
                 onOpenPrivacyPolicy={handleOpenPrivacyPolicy}
             />
@@ -504,39 +379,40 @@ export default function SubscriptionScreen() {
     );
 }
 
-const createStyles = ({ settingsColors }: AppTheme) => StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: settingsColors.screenBackground,
-    },
-    contentContainer: {
-        paddingHorizontal: SETTINGS_SCREEN_HORIZONTAL_PADDING,
-        paddingBottom: SETTINGS_SCREEN_BOTTOM_PADDING,
-    },
-    loadStateContent: {
-        alignItems: "center",
-        gap: 14,
-    },
-    loadErrorText: {
-        color: settingsColors.mutedText,
-        fontSize: 14,
-        lineHeight: 20,
-        textAlign: "center",
-    },
-    retryButton: {
-        minHeight: 40,
-        justifyContent: "center",
-        borderRadius: 10,
-        paddingHorizontal: 18,
-        backgroundColor: settingsColors.primaryText,
-    },
-    retryButtonPressed: {
-        opacity: 0.78,
-    },
-    retryButtonText: {
-        color: settingsColors.surface,
-        fontSize: 14,
-        lineHeight: 20,
-        fontWeight: "600",
-    },
-});
+const createStyles = ({ settingsColors }: AppTheme) =>
+    StyleSheet.create({
+        container: {
+            flex: 1,
+            backgroundColor: settingsColors.screenBackground,
+        },
+        contentContainer: {
+            paddingHorizontal: SETTINGS_SCREEN_HORIZONTAL_PADDING,
+            paddingBottom: SETTINGS_SCREEN_BOTTOM_PADDING,
+        },
+        loadStateContent: {
+            alignItems: "center",
+            gap: 14,
+        },
+        loadErrorText: {
+            color: settingsColors.mutedText,
+            fontSize: 14,
+            lineHeight: 20,
+            textAlign: "center",
+        },
+        retryButton: {
+            minHeight: 40,
+            justifyContent: "center",
+            borderRadius: 10,
+            paddingHorizontal: 18,
+            backgroundColor: settingsColors.primaryText,
+        },
+        retryButtonPressed: {
+            opacity: 0.78,
+        },
+        retryButtonText: {
+            color: settingsColors.surface,
+            fontSize: 14,
+            lineHeight: 20,
+            fontWeight: "600",
+        },
+    });

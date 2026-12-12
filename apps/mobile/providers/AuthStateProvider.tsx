@@ -1,4 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type PropsWithChildren,
+} from "react";
 import { useQuery } from "convex/react";
 import { AppState } from "react-native";
 
@@ -10,11 +18,7 @@ import {
     persistConfirmedUserSnapshot,
     type ConfirmedUserSnapshot,
 } from "@/lib/confirmed-user-cache";
-import {
-    getAuthoritativeAuthStatus,
-    getSessionUserAuthState,
-    type AuthStatus,
-} from "@/utils/auth";
+import { getAuthoritativeAuthStatus, getSessionUserAuthState, type AuthStatus } from "@/utils/auth";
 
 type AuthStateContextValue = {
     status: AuthStatus;
@@ -31,6 +35,7 @@ export default function AuthStateProvider({ children }: PropsWithChildren) {
     const [preserveSignedOutDuringRefresh, setPreserveSignedOutDuringRefresh] = useState(false);
     const [cachedUser, setCachedUser] = useState<ConfirmedUserSnapshot | null>(null);
     const refreshRunRef = useRef(0);
+    const mountedRef = useRef(true);
     const {
         data: session,
         isPending: isSessionPending,
@@ -39,16 +44,16 @@ export default function AuthStateProvider({ children }: PropsWithChildren) {
     } = authClient.useSession();
     const sessionUserState = getSessionUserAuthState(session?.user);
     const shouldValidateCurrentUser = sessionUserState === "authenticated";
-    const currentUser = useQuery(
-        api.auth.getCurrentUser,
-        shouldValidateCurrentUser ? {} : "skip"
-    );
+    const currentUser = useQuery(api.auth.getCurrentUser, shouldValidateCurrentUser ? {} : "skip");
     const sessionUserId = session?.user?.id ?? null;
-    const currentUserState = !shouldValidateCurrentUser || currentUser === null
-        ? "missing" as const
-        : currentUser === undefined || String(currentUser._id) !== sessionUserId
-            ? "checking" as const
-            : "authenticated" as const;
+    const sessionEmail = session?.user?.email ?? null;
+    const sessionId = session?.session?.id ?? null;
+    const currentUserState =
+        !shouldValidateCurrentUser || currentUser === null
+            ? ("missing" as const)
+            : currentUser === undefined || String(currentUser._id) !== sessionUserId
+              ? ("checking" as const)
+              : ("authenticated" as const);
     const status = getAuthoritativeAuthStatus({
         sessionUserState,
         currentUserState,
@@ -56,38 +61,52 @@ export default function AuthStateProvider({ children }: PropsWithChildren) {
         isSessionRefetching,
         preserveSignedOutDuringRefresh,
     });
+    const statusRef = useRef(status);
+
+    useEffect(() => {
+        statusRef.current = status;
+    }, [status]);
+
     const hasUnsupportedSession = Boolean(
         session &&
         !isSessionPending &&
-        (sessionUserState !== "authenticated" || currentUser === null)
+        (sessionUserState !== "authenticated" || currentUser === null),
     );
     const userId = status === "authenticated" ? sessionUserId : null;
-    const confirmedEmail = status === "authenticated"
-        ? currentUser?.email ?? session?.user?.email ?? null
-        : null;
-    const email = confirmedEmail ?? (
-        status === "checking" && sessionUserId
-            ? session?.user?.email ?? (
-                cachedUser?.userId === sessionUserId ? cachedUser.email : null
-            )
-            : null
-    );
+    const confirmedEmail = status === "authenticated" ? (currentUser?.email ?? sessionEmail) : null;
+    const email =
+        confirmedEmail ??
+        (status === "checking" && sessionUserId
+            ? (sessionEmail ?? (cachedUser?.userId === sessionUserId ? cachedUser.email : null))
+            : null);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         let isCancelled = false;
 
         if (status === "signed_out") {
-            void clearConfirmedUserSnapshot();
-            return;
+            void clearConfirmedUserSnapshot().then(() => {
+                if (!isCancelled) {
+                    setCachedUser(null);
+                }
+            });
+            return () => {
+                isCancelled = true;
+            };
         }
 
         if (status === "authenticated" && userId && confirmedEmail) {
-            const confirmedUser = { userId, email: confirmedEmail };
-            void persistConfirmedUserSnapshot(confirmedUser);
+            void persistConfirmedUserSnapshot({ userId, email: confirmedEmail });
             return;
         }
 
-        if (status === "checking" && sessionUserId) {
+        if (status === "checking" && sessionUserId && !sessionEmail) {
             void loadConfirmedUserSnapshot(sessionUserId).then((confirmedUser) => {
                 if (!isCancelled) {
                     setCachedUser(confirmedUser);
@@ -98,52 +117,53 @@ export default function AuthStateProvider({ children }: PropsWithChildren) {
         return () => {
             isCancelled = true;
         };
-    }, [confirmedEmail, sessionUserId, status, userId]);
+    }, [confirmedEmail, sessionEmail, sessionUserId, status, userId]);
 
     useEffect(() => {
         const appStateSubscription = AppState.addEventListener("change", (nextState) => {
-            if (nextState === "active") {
-                const refreshRun = refreshRunRef.current + 1;
-                const shouldPreserveSignedOut = status === "signed_out";
-                refreshRunRef.current = refreshRun;
-
-                if (shouldPreserveSignedOut) {
-                    setPreserveSignedOutDuringRefresh(true);
-                }
-
-                void refetch()
-                    .catch((error) => {
-                        if (__DEV__) {
-                            console.warn("Session refresh failed", error);
-                        }
-                    })
-                    .finally(() => {
-                        if (refreshRunRef.current === refreshRun && shouldPreserveSignedOut) {
-                            setPreserveSignedOutDuringRefresh(false);
-                        }
-                    });
+            if (nextState !== "active") {
+                return;
             }
+
+            const refreshRun = refreshRunRef.current + 1;
+            const shouldPreserveSignedOut = statusRef.current === "signed_out";
+            refreshRunRef.current = refreshRun;
+
+            if (shouldPreserveSignedOut) {
+                setPreserveSignedOutDuringRefresh(true);
+            }
+
+            void refetch()
+                .catch((error) => {
+                    if (__DEV__) {
+                        console.warn("Session refresh failed", error);
+                    }
+                })
+                .finally(() => {
+                    if (mountedRef.current && refreshRunRef.current === refreshRun) {
+                        setPreserveSignedOutDuringRefresh(false);
+                    }
+                });
         });
 
         return () => {
             appStateSubscription.remove();
         };
-    }, [refetch, status]);
+    }, [refetch]);
 
-    return (
-        <AuthStateContext.Provider
-            value={{
-                status,
-                userId,
-                sessionUserId,
-                sessionId: session?.session?.id ?? null,
-                email,
-                hasUnsupportedSession,
-            }}
-        >
-            {children}
-        </AuthStateContext.Provider>
+    const value = useMemo<AuthStateContextValue>(
+        () => ({
+            status,
+            userId,
+            sessionUserId,
+            sessionId,
+            email,
+            hasUnsupportedSession,
+        }),
+        [email, hasUnsupportedSession, sessionId, sessionUserId, status, userId],
     );
+
+    return <AuthStateContext value={value}>{children}</AuthStateContext>;
 }
 
 export function useAuthState() {

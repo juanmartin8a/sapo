@@ -4,11 +4,13 @@ import { parseConfirmedUserSnapshot } from "@/lib/confirmed-user-cache";
 
 describe("confirmed user cache", () => {
     it("accepts a valid confirmed user", () => {
-        expect(parseConfirmedUserSnapshot({
-            version: 1,
-            userId: "user-a",
-            email: "user@example.com",
-        })).toEqual({
+        expect(
+            parseConfirmedUserSnapshot({
+                version: 1,
+                userId: "user-a",
+                email: "user@example.com",
+            }),
+        ).toEqual({
             version: 1,
             userId: "user-a",
             email: "user@example.com",
@@ -17,10 +19,12 @@ describe("confirmed user cache", () => {
 
     it("rejects incomplete user data", () => {
         expect(parseConfirmedUserSnapshot(null)).toBeNull();
-        expect(parseConfirmedUserSnapshot({
-            version: 1,
-            userId: "user-a",
-            email: "",
-        })).toBeNull();
+        expect(
+            parseConfirmedUserSnapshot({
+                version: 1,
+                userId: "user-a",
+                email: "",
+            }),
+        ).toBeNull();
     });
 });

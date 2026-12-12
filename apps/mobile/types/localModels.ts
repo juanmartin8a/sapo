@@ -1,4 +1,4 @@
-import { LOCAL_TRANSLATION_MODEL_IDS } from "@/constants/localModels";
+import type { LOCAL_TRANSLATION_MODEL_IDS } from "@/constants/localModels";
 
 export type LocalTranslationModelId =
     (typeof LOCAL_TRANSLATION_MODEL_IDS)[keyof typeof LOCAL_TRANSLATION_MODEL_IDS];

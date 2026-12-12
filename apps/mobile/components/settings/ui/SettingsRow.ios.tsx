@@ -1,4 +1,4 @@
-import { useAppTheme } from '@/providers/AppThemeProvider';
+import { useAppTheme } from "@/providers/AppThemeProvider";
 import { Button, HStack, Image, ProgressView, RNHostView, Spacer, Text } from "@expo/ui/swift-ui";
 import {
     buttonStyle,
@@ -42,15 +42,22 @@ export default function SettingsRow({
                 <RNHostView matchContents>
                     <SettingsIcon
                         icon={icon}
-                        color={destructive ? settingsColors.destructiveText : settingsColors.primaryText}
+                        color={
+                            destructive
+                                ? settingsColors.destructiveText
+                                : settingsColors.primaryText
+                        }
                     />
                 </RNHostView>
                 <Text
                     modifiers={[
                         font({ textStyle: "body", weight: "regular" }),
                         foregroundStyle(
-                            destructive ? settingsColors.destructiveText
-                                : scheme === 'light' ? settingsColors.primaryText : 'primary'
+                            destructive
+                                ? settingsColors.destructiveText
+                                : scheme === "light"
+                                  ? settingsColors.primaryText
+                                  : "primary",
                         ),
                     ]}
                 >

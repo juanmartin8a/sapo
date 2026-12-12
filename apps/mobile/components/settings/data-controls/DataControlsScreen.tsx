@@ -1,4 +1,4 @@
-import { useAppTheme } from '@/providers/AppThemeProvider';
+import { useAppTheme } from "@/providers/AppThemeProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FieldGroup, Text } from "@expo/ui";
 import { font } from "@expo/ui/swift-ui/modifiers";
@@ -7,9 +7,7 @@ import { Alert, Platform } from "react-native";
 import { authClient } from "@/lib/auth-client";
 import { useAuthState } from "@/providers/AuthStateProvider";
 import { APP_ROUTES } from "@/constants/routes";
-import {
-    SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE,
-} from "@/constants/settings";
+import { SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE } from "@/constants/settings";
 import { getStoreAccountLabel } from "@/constants/subscription";
 import {
     getRevenueCatCustomerInfo,
@@ -19,7 +17,11 @@ import {
 } from "@/lib/revenuecat";
 import SettingsForm from "@/components/settings/ui/SettingsForm";
 import SettingsRow from "@/components/settings/ui/SettingsRow";
-import { triggerErrorHaptic, triggerLightImpactHaptic, triggerStrongImpactHaptic } from "@/lib/haptics";
+import {
+    triggerErrorHaptic,
+    triggerLightImpactHaptic,
+    triggerStrongImpactHaptic,
+} from "@/lib/haptics";
 
 const getDeleteAccountAlertMessage = (args: {
     hasActiveSubscription: boolean;
@@ -37,16 +39,22 @@ export default function DataControlsScreen() {
     const { status: authStatus, sessionId, userId } = useAuthState();
     const isPending = authStatus === "checking";
     const isAuthenticatedUser = authStatus === "authenticated";
-    const canDeleteAccount = isAuthenticatedUser;
     const [isProcessing, setIsProcessing] = useState(false);
-    const isPreparingDeleteAlertRef = useRef(false);
     const activeDeleteAlertRef = useRef<symbol | null>(null);
+    const mountedRef = useRef(true);
     const currentAccountRef = useRef({ authStatus, sessionId, userId });
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            activeDeleteAlertRef.current = null;
+        };
+    }, []);
 
     useEffect(() => {
         currentAccountRef.current = { authStatus, sessionId, userId };
         activeDeleteAlertRef.current = null;
-        isPreparingDeleteAlertRef.current = false;
     }, [authStatus, sessionId, userId]);
 
     const requestAccountDeletion = useCallback(async () => {
@@ -66,9 +74,8 @@ export default function DataControlsScreen() {
     const handleDeleteAccount = useCallback(async () => {
         if (
             isPending ||
-            !canDeleteAccount ||
+            !isAuthenticatedUser ||
             isProcessing ||
-            isPreparingDeleteAlertRef.current ||
             activeDeleteAlertRef.current !== null ||
             !userId ||
             !sessionId
@@ -87,6 +94,7 @@ export default function DataControlsScreen() {
         const isCurrentAccount = () => {
             const currentAccount = currentAccountRef.current;
             return (
+                mountedRef.current &&
                 activeDeleteAlertRef.current === deleteAlert &&
                 currentAccount.authStatus === "authenticated" &&
                 currentAccount.userId === expectedUserId &&
@@ -107,33 +115,30 @@ export default function DataControlsScreen() {
         };
 
         activeDeleteAlertRef.current = deleteAlert;
-        isPreparingDeleteAlertRef.current = true;
 
         const storeAccountLabel = getStoreAccountLabel(Platform.OS);
         let hasActiveSubscription = false;
 
-        try {
-            if (isRevenueCatSupportedPlatform && hasRevenueCatConfig()) {
-                try {
-                    const customerInfo = await getRevenueCatCustomerInfo(
-                        expectedUserId,
-                        isCurrentAccount
-                    );
-                    if (!customerInfo || !isCurrentAccount()) {
-                        return;
-                    }
-
-                    hasActiveSubscription = hasActiveRevenueCatSubscription(customerInfo);
-                } catch {
-                    if (!isCurrentAccount()) {
-                        return;
-                    }
-
-                    hasActiveSubscription = true;
+        if (isRevenueCatSupportedPlatform && hasRevenueCatConfig()) {
+            try {
+                const customerInfo = await getRevenueCatCustomerInfo(
+                    expectedUserId,
+                    isCurrentAccount,
+                );
+                if (!customerInfo || !isCurrentAccount()) {
+                    clearDeleteAlert();
+                    return;
                 }
+
+                hasActiveSubscription = hasActiveRevenueCatSubscription(customerInfo);
+            } catch {
+                if (!isCurrentAccount()) {
+                    clearDeleteAlert();
+                    return;
+                }
+
+                hasActiveSubscription = true;
             }
-        } finally {
-            isPreparingDeleteAlertRef.current = false;
         }
 
         if (!isCurrentAccount() || !(await hasCurrentSession())) {
@@ -174,7 +179,7 @@ export default function DataControlsScreen() {
                             triggerStrongImpactHaptic();
                             Alert.alert(
                                 "Check your email",
-                                "We sent a verification link to confirm account deletion."
+                                "We sent a verification link to confirm account deletion.",
                             );
                         } catch {
                             if (!isCurrentAccount()) {
@@ -182,19 +187,24 @@ export default function DataControlsScreen() {
                             }
 
                             triggerErrorHaptic();
-                            Alert.alert("Something went wrong", "Unable to delete the account. Please try again.");
+                            Alert.alert(
+                                "Something went wrong",
+                                "Unable to delete the account. Please try again.",
+                            );
                         } finally {
                             clearDeleteAlert();
-                            setIsProcessing(false);
+                            if (mountedRef.current) {
+                                setIsProcessing(false);
+                            }
                         }
                     },
                 },
             ],
             {
                 onDismiss: clearDeleteAlert,
-            }
+            },
         );
-    }, [canDeleteAccount, isPending, isProcessing, requestAccountDeletion, sessionId, userId]);
+    }, [isAuthenticatedUser, isPending, isProcessing, requestAccountDeletion, sessionId, userId]);
 
     return (
         <SettingsForm>
@@ -210,20 +220,26 @@ export default function DataControlsScreen() {
                     icon="trash"
                     destructive
                     loading={isProcessing}
-                    disabled={isPending || isProcessing || !canDeleteAccount}
+                    disabled={isPending || isProcessing || !isAuthenticatedUser}
                     onPress={handleDeleteAccount}
                 />
                 <FieldGroup.SectionFooter>
                     <Text
-                        modifiers={Platform.OS === "ios" ? [font({ textStyle: "footnote", weight: "regular" })] : undefined}
+                        modifiers={
+                            Platform.OS === "ios"
+                                ? [font({ textStyle: "footnote", weight: "regular" })]
+                                : undefined
+                        }
                         textStyle={{
                             color: settingsColors.mutedText,
-                            fontSize: Platform.OS === "ios"
-                                ? undefined
-                                : SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE,
+                            fontSize:
+                                Platform.OS === "ios"
+                                    ? undefined
+                                    : SETTINGS_ANDROID_FOOTNOTE_FONT_SIZE,
                         }}
                     >
-                        Deleting your account permanently removes your SAPO account and data. Store subscriptions must be cancelled separately.
+                        Deleting your account permanently removes your SAPO account and data. Store
+                        subscriptions must be cancelled separately.
                     </Text>
                 </FieldGroup.SectionFooter>
             </FieldGroup.Section>

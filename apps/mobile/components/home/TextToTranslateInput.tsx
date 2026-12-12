@@ -1,75 +1,80 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
 import { useEffect, useRef } from "react";
-import { Alert, StyleSheet, TextInput, useWindowDimensions } from "react-native"
-import useTranslationInputStore from "@/stores/translationInputStore";
-import useTransformationOperationStore from "@/stores/transformationOperationStore";
-import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
+import { Alert, StyleSheet, TextInput, useWindowDimensions } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+
+import type { TransformationOperation } from "@/constants/subscription";
+import type { AppTheme } from "@/constants/theme";
+import { TRANSLATION_TEXT_TYPOGRAPHY } from "@/constants/ui";
+import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
+import useThemeStyles from "@/hooks/useThemeStyles";
 import useLocalModelStore from "@/stores/localModelStore";
 import usePagerStore from "@/stores/pagerStore";
-import useSubscriptionAccess from "@/hooks/useSubscriptionAccess";
-import { TRANSLATION_TEXT_TYPOGRAPHY } from "@/constants/ui";
-
+import useTransformationOperationStore from "@/stores/transformationOperationStore";
+import useTranslationInputStore from "@/stores/translationInputStore";
+import { getCharacterCount, getInputLimit } from "@/utils/inputLimits";
 import { getTranslationFrogDimensions } from "@/utils/translationLayout";
 
-interface TextToTranslateInputProps {
+type TextToTranslateInputProps = {
     keyboardVerticalOffset: number;
+};
+
+const captureResponder = () => true;
+
+function showInputLimitAlert(inputLimit: number, operation: TransformationOperation) {
+    const operationLabel = operation === "respell" ? "respelling" : "translating";
+    Alert.alert(
+        "Input limit reached",
+        `You can use up to ${inputLimit} characters while ${operationLabel}.`,
+    );
 }
 
-const TextToTranslateInput = ({ keyboardVerticalOffset }: TextToTranslateInputProps) => {
+export default function TextToTranslateInput({
+    keyboardVerticalOffset,
+}: TextToTranslateInputProps) {
     const { styles, scheme } = useThemeStyles(createStyles);
-    const { width: screenWidth } = useWindowDimensions()
-    const singleScreen = usePagerStore((state) => state.singleScreen)
+    const { width: screenWidth } = useWindowDimensions();
+    const singleScreen = usePagerStore((state) => state.singleScreen);
     // Match the response's open-mouth frog height only in paged mode.
-    const { openMouthHeight: frogHeight } = getTranslationFrogDimensions(screenWidth)
-    const text = useTranslationInputStore((state) => state.text)
-    const textLength = useTranslationInputStore((state) => state.characterCount)
-    const setText = useTranslationInputStore((state) => state.setText)
-    const operation = useTransformationOperationStore((state) => state.operation)
-    const { hasActiveSubscription } = useSubscriptionAccess()
-    const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled)
-    const hasAlertedRef = useRef(false)
-    const inputLimit = getInputLimit(operation, hasActiveSubscription, isLocalModelEnabled)
-    const isLimitExceeded = inputLimit !== null && textLength > inputLimit
+    const { openMouthHeight: frogHeight } = getTranslationFrogDimensions(screenWidth);
+    const text = useTranslationInputStore((state) => state.text);
+    const textLength = useTranslationInputStore((state) => state.characterCount);
+    const operation = useTransformationOperationStore((state) => state.operation);
+    const { hasActiveSubscription } = useSubscriptionAccess();
+    const isLocalModelEnabled = useLocalModelStore((state) => state.isEnabled);
+    const hasAlertedRef = useRef(false);
+    const inputLimit = getInputLimit(operation, hasActiveSubscription, isLocalModelEnabled);
+    const isLimitExceeded = inputLimit !== null && textLength > inputLimit;
+
     const handleTextChange = (nextText: string) => {
-        const nextTextLength = getCharacterCount(nextText)
+        const nextTextLength = getCharacterCount(nextText);
 
         if (inputLimit !== null && nextTextLength > inputLimit) {
             if (nextTextLength < textLength) {
-                setText(nextText, nextTextLength)
-                return
+                useTranslationInputStore.getState().setText(nextText, nextTextLength);
+                return;
             }
 
             if (hasAlertedRef.current) {
-                return
+                return;
             }
 
-            hasAlertedRef.current = true
-            const operationLabel = operation === "respell" ? "respelling" : "translating"
-            Alert.alert(
-                "Input limit reached",
-                `You can use up to ${inputLimit} characters while ${operationLabel}.`
-            )
-            return
+            hasAlertedRef.current = true;
+            showInputLimitAlert(inputLimit, operation);
+            return;
         }
 
-        hasAlertedRef.current = false
-        setText(nextText, nextTextLength)
-    }
+        hasAlertedRef.current = false;
+        useTranslationInputStore.getState().setText(nextText, nextTextLength);
+    };
 
     useEffect(() => {
         if (inputLimit !== null && isLimitExceeded && !hasAlertedRef.current) {
-            hasAlertedRef.current = true
-            const operationLabel = operation === "respell" ? "respelling" : "translating"
-            Alert.alert(
-                "Input limit reached",
-                `You can use up to ${inputLimit} characters while ${operationLabel}.`
-            )
+            hasAlertedRef.current = true;
+            showInputLimitAlert(inputLimit, operation);
         } else if (!isLimitExceeded && hasAlertedRef.current) {
-            hasAlertedRef.current = false
+            hasAlertedRef.current = false;
         }
-    }, [inputLimit, isLimitExceeded, operation])
+    }, [inputLimit, isLimitExceeded, operation]);
 
     return (
         <KeyboardAvoidingView
@@ -78,7 +83,7 @@ const TextToTranslateInput = ({ keyboardVerticalOffset }: TextToTranslateInputPr
             keyboardVerticalOffset={keyboardVerticalOffset}
             // Keep TextInput's JS press handler from forcing focus after a drag
             // or a tap that stops momentum. Native text gestures still handle editing.
-            onStartShouldSetResponderCapture={() => true}
+            onStartShouldSetResponderCapture={captureResponder}
         >
             <TextInput
                 style={[styles.textInput, { paddingBottom: 34 + (singleScreen ? 0 : frogHeight) }]}
@@ -92,23 +97,22 @@ const TextToTranslateInput = ({ keyboardVerticalOffset }: TextToTranslateInputPr
                 submitBehavior="blurAndSubmit"
             />
         </KeyboardAvoidingView>
-    )
+    );
 }
 
-const createStyles = ({ colors }: AppTheme) => StyleSheet.create({
-    innerContainer: {
-        flex: 1,
-    },
-    textInput: {
-        flex: 1,
-        ...TRANSLATION_TEXT_TYPOGRAPHY,
-        color: colors.text,
-        textAlign: "left",
-        textAlignVertical: "top",
-        paddingHorizontal: 24,
-        paddingVertical: 10,
-        backgroundColor: colors.background,
-    },
-})
-
-export default TextToTranslateInput
+const createStyles = ({ colors }: AppTheme) =>
+    StyleSheet.create({
+        innerContainer: {
+            flex: 1,
+        },
+        textInput: {
+            flex: 1,
+            ...TRANSLATION_TEXT_TYPOGRAPHY,
+            color: colors.text,
+            textAlign: "left",
+            textAlignVertical: "top",
+            paddingHorizontal: 24,
+            paddingVertical: 10,
+            backgroundColor: colors.background,
+        },
+    });

@@ -1,13 +1,11 @@
-import type { AppTheme } from '@/constants/theme';
-import useThemeStyles from '@/hooks/useThemeStyles';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { DEFAULT_SUBSCRIPTION_PLAN_LIMITS } from "@sapo/backend/constants/subscriptions";
 import CheckIcon from "@/assets/icons/check.svg";
-import {
-    SUBSCRIPTION_PLAN_DISPLAY_NAMES,
-    SUBSCRIPTION_PLAN_LIMITS,
-} from "@/constants/subscription";
+import { SUBSCRIPTION_PLAN_DISPLAY_NAMES } from "@/constants/subscription";
+import type { AppTheme } from "@/constants/theme";
 import { UI_DISABLED_OPACITY } from "@/constants/ui";
+import useThemeStyles from "@/hooks/useThemeStyles";
 
 interface SubscriptionPlanCardProps {
     displayPrice: string;
@@ -22,7 +20,7 @@ interface SubscriptionPlanCardProps {
     onOpenPrivacyPolicy: () => void;
 }
 
-const polyglotPlanLimits = SUBSCRIPTION_PLAN_LIMITS.polyglot;
+const polyglotPlanLimits = DEFAULT_SUBSCRIPTION_PLAN_LIMITS.polyglot;
 const PLAN_FEATURES = [
     `${polyglotPlanLimits.translate_monthly_char_limit.toLocaleString("en-US")} translation characters per month`,
     `${polyglotPlanLimits.respell_monthly_char_limit.toLocaleString("en-US")} respelling characters per month`,
@@ -58,7 +56,9 @@ export default function SubscriptionPlanCard({
         <View style={styles.card}>
             <View style={styles.planHeader}>
                 <Text style={styles.planName}>{SUBSCRIPTION_PLAN_DISPLAY_NAMES.POLYGLOT}</Text>
-                <Text style={styles.planDescription}>Online translation and pronunciation respelling</Text>
+                <Text style={styles.planDescription}>
+                    Online translation and pronunciation respelling
+                </Text>
             </View>
 
             <View style={styles.priceRow}>
@@ -77,11 +77,13 @@ export default function SubscriptionPlanCard({
             </View>
 
             <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: isSubscribeDisabled, busy: isPurchasing }}
                 onPress={onSubscribe}
                 disabled={isSubscribeDisabled}
                 style={({ pressed }) => [
                     styles.subscribeButton,
-                    (pressed || isPurchasing) && styles.subscribeButtonPressed,
+                    pressed && styles.subscribeButtonPressed,
                     isSubscribeDisabled && styles.subscribeButtonDisabled,
                 ]}
             >
@@ -118,17 +120,20 @@ export default function SubscriptionPlanCard({
 }
 
 const createStyles = ({ scheme, colors, settingsColors }: AppTheme) => {
-    const planColors = scheme === 'light' ? LIGHT_PLAN_CARD_COLORS : {
-        border: settingsColors.screenBackground,
-        descriptionText: settingsColors.mutedText,
-        divider: settingsColors.mutedChevron,
-        linkPressed: settingsColors.mutedText,
-        mutedText: settingsColors.mutedText,
-        primary: settingsColors.primaryText,
-        secondaryText: settingsColors.primaryText,
-        shadow: colors.shadow,
-        white: settingsColors.surface,
-    };
+    const planColors =
+        scheme === "light"
+            ? LIGHT_PLAN_CARD_COLORS
+            : {
+                  border: settingsColors.screenBackground,
+                  descriptionText: settingsColors.mutedText,
+                  divider: settingsColors.mutedChevron,
+                  linkPressed: settingsColors.mutedText,
+                  mutedText: settingsColors.mutedText,
+                  primary: settingsColors.primaryText,
+                  secondaryText: settingsColors.primaryText,
+                  shadow: colors.shadow,
+                  white: settingsColors.surface,
+              };
 
     return StyleSheet.create({
         card: {

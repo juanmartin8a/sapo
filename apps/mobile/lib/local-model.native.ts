@@ -1,12 +1,12 @@
-import { Directory, File, Paths, type DownloadTask } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
+
+import { ABORT_ERROR_NAME } from "@sapo/client-core/constants/errors";
 import {
     DEFAULT_LOCAL_TRANSLATION_MODEL_ID,
     getLocalTranslationModelById,
-} from "@/constants/localModelCatalog";
-import { ABORT_ERROR_NAME } from "@/constants/errors";
-import { LOCAL_MODELS_MOBILE_ONLY_ERROR } from "@/constants/localModels";
-import { formatBytes } from "@/utils/formatBytes";
+    LOCAL_MODELS_MOBILE_ONLY_ERROR,
+} from "@/constants/localModels";
 import type {
     LocalModelDownloadProgress,
     LocalModelDownloadRecord,
@@ -15,6 +15,7 @@ import type {
     LocalTranslationModelId,
     SelectedLocalTranslationModelId,
 } from "@/types/localModels";
+import { formatBytes } from "@/utils/formatBytes";
 
 const MODEL_DIRECTORY_NAME = "local-models";
 const PARTIAL_DOWNLOAD_SUFFIX = ".download";
@@ -37,22 +38,27 @@ const createAbortError = (message: string) => {
     return error;
 };
 
+const toNumber = (value: number | bigint) => {
+    return typeof value === "bigint" ? Number(value) : value;
+};
+
 const getFileSize = (file: File) => {
-    return file.exists ? file.size : 0;
+    return file.exists && file.size != null ? toNumber(file.size) : 0;
 };
 
 const getFileModificationTime = (file: File) => {
-    return file.exists ? file.lastModified : null;
+    if (!file.exists || file.lastModified == null) {
+        return null;
+    }
+
+    return toNumber(file.lastModified);
 };
 
 const normalizeHeaderValue = (value: string | undefined) => {
     return value?.trim().replace(/^W\//, "").replace(/^"|"$/g, "").toLowerCase();
 };
 
-const hasExpectedDownloadIntegrityHeader = (
-    model: LocalTranslationModel,
-    headers: Headers
-) => {
+const hasExpectedDownloadIntegrityHeader = (model: LocalTranslationModel, headers: Headers) => {
     const linkedEtag = normalizeHeaderValue(headers.get("x-linked-etag") ?? undefined);
     const xetHash = normalizeHeaderValue(headers.get("x-xet-hash") ?? undefined);
     const etag = normalizeHeaderValue(headers.get("etag") ?? undefined);
@@ -92,7 +98,9 @@ const getLocalModelFile = (modelId: LocalTranslationModelId) => {
     return new File(getLocalModelDirectory(), getLocalTranslationModelById(modelId).fileName);
 };
 
-export const getLocalModelFileUri = (modelId: SelectedLocalTranslationModelId = selectedLocalModelId) => {
+export const getLocalModelFileUri = (
+    modelId: SelectedLocalTranslationModelId = selectedLocalModelId,
+) => {
     if (!modelId) {
         return null;
     }
@@ -110,16 +118,33 @@ const getLocalModelDownloadRecordFile = (modelId: LocalTranslationModelId) => {
     return new File(getLocalModelDirectory(), `${model.fileName}${VERIFICATION_FILE_SUFFIX}`);
 };
 
-const getFreeDiskStorage = async () => {
+function deleteFileIfExists(file: File) {
+    if (file.exists) {
+        file.delete();
+    }
+}
+
+function safeDeleteFileIfExists(file: File) {
     try {
-        return Paths.availableDiskSpace;
+        deleteFileIfExists(file);
+    } catch (error) {
+        if (__DEV__) {
+            console.warn("Failed to delete local model file", error);
+        }
+    }
+}
+
+function getFreeDiskStorage(): number | null {
+    try {
+        const availableDiskSpace = Paths.availableDiskSpace;
+        return availableDiskSpace == null ? null : toNumber(availableDiskSpace);
     } catch {
         return null;
     }
-};
+}
 
 const readLocalModelDownloadRecord = async (
-    model: LocalTranslationModel
+    model: LocalTranslationModel,
 ): Promise<LocalModelDownloadRecord | null> => {
     const verificationFile = getLocalModelDownloadRecordFile(model.id);
 
@@ -144,10 +169,7 @@ const readLocalModelDownloadRecord = async (
     return null;
 };
 
-const hasTrustedLocalModelFile = async (
-    model: LocalTranslationModel,
-    modelFile?: File
-) => {
+const hasTrustedLocalModelFile = async (model: LocalTranslationModel, modelFile?: File) => {
     const resolvedModelFile = modelFile ?? getLocalModelFile(model.id);
     if (getFileSize(resolvedModelFile) !== model.sizeBytes) {
         return false;
@@ -156,28 +178,14 @@ const hasTrustedLocalModelFile = async (
     const downloadRecord = await readLocalModelDownloadRecord(model);
     const fileModificationTime = getFileModificationTime(resolvedModelFile);
 
-    if (!downloadRecord) {
-        return false;
-    }
-
-    if (fileModificationTime === null) {
+    if (!downloadRecord || fileModificationTime === null) {
         return false;
     }
 
     return Math.abs(downloadRecord.fileModificationTime - fileModificationTime) <= 1;
 };
 
-const isTrustedLocalModelFile = async (
-    model: LocalTranslationModel,
-    modelFile?: File
-) => {
-    return hasTrustedLocalModelFile(model, modelFile);
-};
-
-const writeLocalModelDownloadRecord = async (
-    model: LocalTranslationModel,
-    modelFile: File
-) => {
+const writeLocalModelDownloadRecord = async (model: LocalTranslationModel, modelFile: File) => {
     const verificationFile = getLocalModelDownloadRecordFile(model.id);
     const fileModificationTime = getFileModificationTime(modelFile);
 
@@ -199,7 +207,7 @@ const writeLocalModelDownloadRecord = async (
     await verificationFile.write(JSON.stringify(downloadRecord));
 };
 
-const ensureLocalModelDirectory = async () => {
+const ensureLocalModelDirectory = () => {
     if (!isLocalModelSupported()) {
         throw new Error(LOCAL_MODELS_MOBILE_ONLY_ERROR);
     }
@@ -221,27 +229,30 @@ const ensureLocalModelDirectory = async () => {
 const finalizeLocalModelDownload = async (
     model: LocalTranslationModel,
     partialModelFile: File,
-    modelFile: File
+    modelFile: File,
 ) => {
     if (getFileSize(partialModelFile) !== model.sizeBytes) {
+        deleteFileIfExists(partialModelFile);
         throw new Error("The downloaded model file was incomplete. Please try again.");
     }
 
     const verificationFile = getLocalModelDownloadRecordFile(model.id);
 
-    if (modelFile.exists) {
-        modelFile.delete();
-    }
-    if (verificationFile.exists) {
-        verificationFile.delete();
-    }
+    deleteFileIfExists(modelFile);
+    deleteFileIfExists(verificationFile);
     await partialModelFile.move(modelFile);
 
-    await writeLocalModelDownloadRecord(model, new File(modelFile.uri));
+    try {
+        await writeLocalModelDownloadRecord(model, new File(modelFile.uri));
+    } catch (error) {
+        safeDeleteFileIfExists(modelFile);
+        safeDeleteFileIfExists(verificationFile);
+        throw error;
+    }
 };
 
 export const getLocalModelStatus = async (
-    modelId: LocalTranslationModelId
+    modelId: LocalTranslationModelId,
 ): Promise<LocalModelStatus> => {
     const model = getLocalTranslationModelById(modelId);
     const supported = isLocalModelSupported();
@@ -258,10 +269,10 @@ export const getLocalModelStatus = async (
 
     const modelFile = getLocalModelFile(model.id);
     const partialModelFile = getPartialLocalModelFile(model.id);
-    const availableBytes = await getFreeDiskStorage();
+    const availableBytes = getFreeDiskStorage();
     const modelBytes = getFileSize(modelFile);
     const partialBytes = getFileSize(partialModelFile);
-    const isDownloaded = await isTrustedLocalModelFile(model, modelFile);
+    const isDownloaded = await hasTrustedLocalModelFile(model, modelFile);
 
     const downloadedBytes = isDownloaded ? modelBytes : partialBytes;
 
@@ -274,7 +285,9 @@ export const getLocalModelStatus = async (
     };
 };
 
-export const isLocalModelDownloaded = async (modelId: SelectedLocalTranslationModelId = selectedLocalModelId) => {
+export const isLocalModelDownloaded = async (
+    modelId: SelectedLocalTranslationModelId = selectedLocalModelId,
+) => {
     if (!modelId) {
         return false;
     }
@@ -285,54 +298,44 @@ export const isLocalModelDownloaded = async (modelId: SelectedLocalTranslationMo
         return false;
     }
 
-    return isTrustedLocalModelFile(model);
+    return hasTrustedLocalModelFile(model);
 };
 
-export const deleteLocalModel = async (modelId: SelectedLocalTranslationModelId = selectedLocalModelId) => {
+export const deleteLocalModel = async (
+    modelId: SelectedLocalTranslationModelId = selectedLocalModelId,
+) => {
     if (!modelId) {
         return;
     }
 
-    const modelFile = getLocalModelFile(modelId);
-    const partialModelFile = getPartialLocalModelFile(modelId);
-    const verificationFile = getLocalModelDownloadRecordFile(modelId);
-
-    if (modelFile.exists) {
-        modelFile.delete();
-    }
-    if (partialModelFile.exists) {
-        partialModelFile.delete();
-    }
-    if (verificationFile.exists) {
-        verificationFile.delete();
-    }
+    deleteFileIfExists(getLocalModelFile(modelId));
+    deleteFileIfExists(getPartialLocalModelFile(modelId));
+    deleteFileIfExists(getLocalModelDownloadRecordFile(modelId));
 };
 
 export const createLocalModelDownload = (
     onProgress: (progress: LocalModelDownloadProgress) => void,
-    modelId: LocalTranslationModelId
+    modelId: LocalTranslationModelId,
 ) => {
     const model = getLocalTranslationModelById(modelId);
     const abortController = new AbortController();
-    let downloadTask: DownloadTask | null = null;
     let downloadPromise: Promise<File | null> | null = null;
+    let finalizePromise: Promise<void> | null = null;
     let isCancelled = false;
 
     const cancel = async () => {
         isCancelled = true;
         abortController.abort();
 
-        if (downloadTask) {
-            downloadTask.cancel();
-        }
         if (downloadPromise) {
             await downloadPromise.catch(() => undefined);
         }
 
-        const partialModelFile = getPartialLocalModelFile(model.id);
-        if (partialModelFile.exists) {
-            partialModelFile.delete();
+        if (finalizePromise) {
+            await finalizePromise.catch(() => undefined);
         }
+
+        safeDeleteFileIfExists(getPartialLocalModelFile(model.id));
     };
 
     const start = async () => {
@@ -340,7 +343,7 @@ export const createLocalModelDownload = (
             throw new Error(LOCAL_MODELS_MOBILE_ONLY_ERROR);
         }
 
-        await ensureLocalModelDirectory();
+        ensureLocalModelDirectory();
         const existingStatus = await getLocalModelStatus(model.id);
 
         if (existingStatus.isDownloaded) {
@@ -349,12 +352,12 @@ export const createLocalModelDownload = (
 
         await deleteLocalModel(model.id);
 
-        const availableBytes = await getFreeDiskStorage();
+        const availableBytes = getFreeDiskStorage();
         const requiredBytes = model.sizeBytes + LOW_STORAGE_BUFFER_BYTES;
 
         if (availableBytes !== null && availableBytes < requiredBytes) {
             throw new Error(
-                `Not enough free storage. SAPO needs about ${formatBytes(requiredBytes)} available to download this model.`
+                `Not enough free storage. SAPO needs about ${formatBytes(requiredBytes)} available to download this model.`,
             );
         }
 
@@ -367,38 +370,41 @@ export const createLocalModelDownload = (
         const modelFile = getLocalModelFile(model.id);
         const partialModelFile = getPartialLocalModelFile(model.id);
 
-        downloadTask = File.createDownloadTask(
-            model.downloadUrl,
-            partialModelFile,
-            {
-                signal: abortController.signal,
-                onProgress: (downloadProgress) => {
-                    const expectedBytes = downloadProgress.totalBytes > 0
-                        ? downloadProgress.totalBytes
-                        : model.sizeBytes;
-                    const progress = Math.min(1, downloadProgress.bytesWritten / expectedBytes);
+        const downloadTask = File.createDownloadTask(model.downloadUrl, partialModelFile, {
+            signal: abortController.signal,
+            onProgress: (downloadProgress) => {
+                if (isCancelled) {
+                    return;
+                }
 
-                    onProgress({
-                        downloadedBytes: downloadProgress.bytesWritten,
-                        expectedBytes,
-                        phase: progress >= 1 ? "finalizing" : "downloading",
-                    });
-                },
-            }
-        );
+                const downloadedBytes = toNumber(downloadProgress.bytesWritten);
+                const totalBytes = toNumber(downloadProgress.totalBytes);
+                const expectedBytes = totalBytes > 0 ? totalBytes : model.sizeBytes;
+                const progress = Math.min(1, downloadedBytes / expectedBytes);
+
+                onProgress({
+                    downloadedBytes,
+                    expectedBytes,
+                    phase: progress >= 1 ? "finalizing" : "downloading",
+                });
+            },
+        });
 
         downloadPromise = downloadTask.downloadAsync();
         let downloadedFile: File | null;
 
         try {
             downloadedFile = await downloadPromise;
+        } catch (error) {
+            safeDeleteFileIfExists(partialModelFile);
+            throw error;
         } finally {
             downloadPromise = null;
             downloadTask.release();
-            downloadTask = null;
         }
 
         if (isCancelled || !downloadedFile) {
+            safeDeleteFileIfExists(partialModelFile);
             throw createAbortError("Local model download cancelled.");
         }
 
@@ -408,21 +414,28 @@ export const createLocalModelDownload = (
             phase: "finalizing",
         });
 
-        const partialModelBytes = getFileSize(downloadedFile);
+        finalizePromise = (async () => {
+            await finalizeLocalModelDownload(model, downloadedFile, modelFile);
 
-        if (partialModelBytes !== model.sizeBytes) {
-            downloadedFile.delete();
-            throw new Error("The downloaded model file was incomplete. Please try again.");
+            if (isCancelled) {
+                await deleteLocalModel(model.id);
+                throw createAbortError("Local model download cancelled.");
+            }
+        })();
+
+        try {
+            await finalizePromise;
+        } finally {
+            finalizePromise = null;
         }
 
-        if (isCancelled) {
-            downloadedFile.delete();
-            throw createAbortError("Local model download cancelled.");
-        }
-
-        await finalizeLocalModelDownload(model, downloadedFile, modelFile);
-
-        return await getLocalModelStatus(model.id);
+        return {
+            supported: true,
+            isDownloaded: true,
+            downloadedBytes: model.sizeBytes,
+            expectedBytes: model.sizeBytes,
+            availableBytes: getFreeDiskStorage(),
+        };
     };
 
     return { start, cancel };
