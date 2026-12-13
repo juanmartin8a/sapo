@@ -1,5 +1,6 @@
 import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
 import Icon from "@/components/ui/Icon";
+import { positionAnchoredPopover } from "@/lib/popover";
 import { useAppState } from "@/providers/AppProvider";
 import LocalModelControls from "./LocalModelControls";
 
@@ -12,39 +13,49 @@ export default function LocalModelDropdown() {
 
     onSettled(() => {
         const content = trigger.closest<HTMLElement>(".desktop-toolbar");
+        let listening = false;
+        let observer: ResizeObserver | undefined;
         const position = () => {
-            const anchor = trigger.getBoundingClientRect();
-            const bounds = content?.getBoundingClientRect();
-            const right = Math.min(window.innerWidth - 16, bounds?.right ?? window.innerWidth - 16);
-            const width = Math.max(0, Math.min(320, right - 16));
-            const top = anchor.bottom + 8;
-            panel.style.left = `${Math.max(16, Math.min(anchor.left, right - width))}px`;
-            panel.style.top = `${top}px`;
-            panel.style.width = `${width}px`;
-            panel.style.maxHeight = `${Math.max(0, window.innerHeight - top - 16)}px`;
+            positionAnchoredPopover(panel, trigger, {
+                maxWidth: 320,
+                rightBound: content?.getBoundingClientRect().right,
+            });
+        };
+        const reposition = () => {
+            if (panel.matches(":popover-open")) position();
+        };
+        const startTracking = () => {
+            if (listening) return;
+            listening = true;
+            window.addEventListener("resize", reposition);
+            window.addEventListener("scroll", reposition, true);
+            observer = new ResizeObserver(reposition);
+            observer.observe(trigger);
+            if (content) observer.observe(content);
+        };
+        const stopTracking = () => {
+            if (!listening) return;
+            listening = false;
+            window.removeEventListener("resize", reposition);
+            window.removeEventListener("scroll", reposition, true);
+            observer?.disconnect();
+            observer = undefined;
         };
         const beforeToggle = (event: ToggleEvent) => {
             if (event.newState === "open") position();
         };
-        const toggle = (event: ToggleEvent) => setOpen(event.newState === "open");
-        const reposition = () => {
-            if (panel.matches(":popover-open")) {
-                position();
-            }
+        const toggle = (event: ToggleEvent) => {
+            const isOpen = event.newState === "open";
+            setOpen(isOpen);
+            if (isOpen) startTracking();
+            else stopTracking();
         };
         panel.addEventListener("beforetoggle", beforeToggle);
         panel.addEventListener("toggle", toggle);
-        window.addEventListener("resize", reposition);
-        window.addEventListener("scroll", reposition, true);
-        const observer = new ResizeObserver(reposition);
-        observer.observe(trigger);
-        if (content) observer.observe(content);
         return () => {
             panel.removeEventListener("beforetoggle", beforeToggle);
             panel.removeEventListener("toggle", toggle);
-            window.removeEventListener("resize", reposition);
-            window.removeEventListener("scroll", reposition, true);
-            observer.disconnect();
+            stopTracking();
         };
     });
 
@@ -67,9 +78,10 @@ export default function LocalModelDropdown() {
                     <Show when={!translation.usesLocalModel()}>
                         {" "}
                         <span
-                            class={`connection-dot ${pwa.state.online ? "is-online" : ""}`}
-                            aria-label={pwa.state.online ? "Connected" : "Offline"}
+                            class={["connection-dot", { "is-online": pwa.state.online }]}
+                            aria-hidden="true"
                         />
+                        <span class="sr-only">{pwa.state.online ? "Connected" : "Offline"}</span>
                     </Show>
                 </span>
                 <Icon name="chevron-down" size={16} />

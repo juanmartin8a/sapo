@@ -21,3 +21,12 @@ for (const [file, expected] of Object.entries(fixture.markdown)) {
         assert.equal(hash(markdownToHtml(markdown)), expected.html);
     });
 }
+
+test("markdownToHtml preserves single-escaped query parameters and blocks unsafe link schemes", () => {
+    assert.equal(
+        markdownToHtml("[Link](https://example.com/?a=1&b=2)"),
+        '<p><a href="https://example.com/?a=1&amp;b=2">Link</a></p>',
+    );
+    assert.equal(markdownToHtml("[Bad](javascript:void)"), "<p>Bad</p>");
+    assert.equal(markdownToHtml("[Bad](//evil.example/path)"), "<p>Bad</p>");
+});

@@ -30,6 +30,7 @@ export default function HomePager(props: { children: JSX.Element }) {
     });
 
     function finishPaging() {
+        if (pendingScrollFrame === undefined && programmaticTarget === null && !paging()) return;
         if (pendingScrollFrame !== undefined) cancelAnimationFrame(pendingScrollFrame);
         pendingScrollFrame = undefined;
         programmaticTarget = null;
@@ -56,13 +57,16 @@ export default function HomePager(props: { children: JSX.Element }) {
     }
 
     createEffect(
-        () => ({
-            pane: translation.state.mobilePane,
-            singleScreen: translation.state.singleScreen,
-            width: width(),
-        }),
+        () =>
+            isPwa
+                ? {
+                      pane: translation.state.mobilePane,
+                      singleScreen: translation.state.singleScreen,
+                      width: width(),
+                  }
+                : null,
         (current, previous) => {
-            if (!isPwa || !current.width) return;
+            if (!current || !current.width) return;
             if (
                 previous &&
                 previous.pane !== current.pane &&
@@ -169,22 +173,30 @@ export default function HomePager(props: { children: JSX.Element }) {
 
     return (
         <div
-            class={`translation-workspace ${dragging() ? "is-dragging" : ""} ${paging() ? "is-paging" : ""}`}
+            class={["translation-workspace", { "is-dragging": dragging(), "is-paging": paging() }]}
             ref={(element) => {
                 pager = element;
             }}
-            onScroll={handleScroll}
-            onPointerDown={startSwipe}
-            onPointerMove={moveSwipe}
-            onPointerUp={endSwipe}
-            onPointerCancel={endSwipe}
-            onLostPointerCapture={endSwipe}
-            onPointerLeave={() => {
-                if (!dragging()) gesture = null;
-            }}
-            onWheel={() => {
-                finishPaging();
-            }}
+            onScroll={isPwa ? handleScroll : undefined}
+            onPointerDown={isPwa ? startSwipe : undefined}
+            onPointerMove={isPwa ? moveSwipe : undefined}
+            onPointerUp={isPwa ? endSwipe : undefined}
+            onPointerCancel={isPwa ? endSwipe : undefined}
+            onLostPointerCapture={isPwa ? endSwipe : undefined}
+            onPointerLeave={
+                isPwa
+                    ? () => {
+                          if (!dragging()) gesture = null;
+                      }
+                    : undefined
+            }
+            onWheel={
+                isPwa
+                    ? () => {
+                          finishPaging();
+                      }
+                    : undefined
+            }
         >
             {props.children}
         </div>

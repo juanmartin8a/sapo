@@ -1,6 +1,7 @@
+import { normalizePath } from "./translator-paths";
+
 // Each router owns its transition coordinator; SSR requests never share state.
 const frogRoutes = new Set(["/about", "/support", "/contact-us", "/delete-account"]);
-const normalize = (path: string) => path.replace(/\/$/, "") || "/";
 const transitionClass = "sapo-frog-view-transitioning";
 const IMAGE_WAIT_MS = 200;
 
@@ -57,19 +58,26 @@ export function createFrogTransitions() {
         if (
             !from ||
             !to ||
-            normalize(from) === normalize(to) ||
-            !frogRoutes.has(normalize(from)) ||
-            !frogRoutes.has(normalize(to)) ||
+            normalizePath(from) === normalizePath(to) ||
+            !frogRoutes.has(normalizePath(from)) ||
+            !frogRoutes.has(normalizePath(to)) ||
             window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
             !document.startViewTransition
         )
             return update();
         const release = begin();
         document.documentElement.classList.add(transitionClass);
-        const transition = document.startViewTransition(async () => {
-            await update();
-            if (!(await waitForFrogImages())) transition.skipTransition();
-        });
+        let transition: ViewTransition;
+        try {
+            transition = document.startViewTransition(async () => {
+                await update();
+                if (!(await waitForFrogImages())) transition.skipTransition();
+            });
+        } catch {
+            document.documentElement.classList.remove(transitionClass);
+            release();
+            return update();
+        }
         // Skipping a transition rejects ready while navigation still completes.
         void transition.ready.catch(() => {});
         current = transition;

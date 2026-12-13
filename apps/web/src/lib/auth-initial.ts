@@ -13,12 +13,15 @@ export const loadInitialAuth = createIsomorphicFn()
         setResponseHeader("cache-control", "private, no-store");
         setResponseHeader("referrer-policy", "no-referrer");
         const token = url.searchParams.get("ott");
-        if (token)
+        const callbackPath = `${translatorBase(url.pathname)}/auth-callback/`;
+        if (token && url.pathname !== callbackPath)
             throw redirect({
-                to: `${translatorBase(url.pathname)}/auth-callback/`,
-                href: `${translatorBase(url.pathname)}/auth-callback/${url.search}`,
+                to: callbackPath,
+                href: `${callbackPath}${url.search}`,
                 statusCode: 303,
             });
+        // Legacy /app/* page routes redirect immediately; skip upstream auth bootstrap.
+        if (/^\/app(?:\/|$)/.test(url.pathname)) return undefined;
         const { getWebAuthServer } = await import("./server/auth");
         const server = getWebAuthServer();
         if (!server) return { status: "signed_out", account: null };

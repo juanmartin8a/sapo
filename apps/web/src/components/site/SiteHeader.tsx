@@ -1,10 +1,12 @@
 import { Link, useLocation } from "@tanstack/solid-router";
 import { createEffect, createSignal, createUniqueId, onSettled } from "solid-js";
 import AccountControl from "@/components/auth/AccountControl";
+import { positionAnchoredPopover } from "@/lib/popover";
+import { normalizePath } from "@/lib/translator-paths";
 
 export default function SiteHeader() {
     const location = useLocation();
-    const pathname = () => location().pathname.replace(/\/$/, "") || "/";
+    const pathname = () => normalizePath(location().pathname);
     const inTranslator = () => pathname() === "/";
     const menuId = createUniqueId();
     const [menuOpen, setMenuOpen] = createSignal(false);
@@ -16,31 +18,44 @@ export default function SiteHeader() {
     onSettled(() => {
         const popup = menu!;
         const button = trigger!;
+        let listening = false;
         const position = () => {
             if (window.getComputedStyle(button).display === "none") {
                 closeMenu();
                 return;
             }
-            const anchor = button.getBoundingClientRect();
-            const width = Math.min(240, window.innerWidth - 32);
-            const top = anchor.bottom + 8;
-            popup.style.left = `${Math.max(16, Math.min(anchor.left, window.innerWidth - width - 16))}px`;
-            popup.style.top = `${top}px`;
-            popup.style.maxHeight = `${Math.max(0, window.innerHeight - top - 16)}px`;
+            positionAnchoredPopover(popup, button, { maxWidth: 240, setWidth: false });
+        };
+        const reposition = () => {
+            if (popup.matches(":popover-open")) position();
+        };
+        const startTracking = () => {
+            if (listening) return;
+            listening = true;
+            window.addEventListener("resize", reposition);
+            window.addEventListener("scroll", reposition, true);
+        };
+        const stopTracking = () => {
+            if (!listening) return;
+            listening = false;
+            window.removeEventListener("resize", reposition);
+            window.removeEventListener("scroll", reposition, true);
         };
         const beforeToggle = (event: ToggleEvent) => {
             if (event.newState === "open") position();
         };
-        const toggle = (event: ToggleEvent) => setMenuOpen(event.newState === "open");
+        const toggle = (event: ToggleEvent) => {
+            const isOpen = event.newState === "open";
+            setMenuOpen(isOpen);
+            if (isOpen) startTracking();
+            else stopTracking();
+        };
         popup.addEventListener("beforetoggle", beforeToggle);
         popup.addEventListener("toggle", toggle);
-        window.addEventListener("resize", position);
-        window.addEventListener("scroll", position, true);
         return () => {
             popup.removeEventListener("beforetoggle", beforeToggle);
             popup.removeEventListener("toggle", toggle);
-            window.removeEventListener("resize", position);
-            window.removeEventListener("scroll", position, true);
+            stopTracking();
         };
     });
 

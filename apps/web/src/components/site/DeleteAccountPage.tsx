@@ -2,6 +2,7 @@ import { Link } from "@tanstack/solid-router";
 import { onSettled } from "solid-js";
 import { deleteAccountPath } from "@/lib/translator-paths";
 import PageHeading from "./PageHeading";
+
 export default function DeleteAccountPage() {
     onSettled(() => {
         const token = new URLSearchParams(window.location.search).get("token");
@@ -10,7 +11,7 @@ export default function DeleteAccountPage() {
         }
     });
     return (
-        <div class="delete-account-page">
+        <div>
             <section aria-label="Account deletion">
                 <PageHeading title="Delete your SAPO account" />
                 <div class="page-prose">

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/solid-router";
-import { createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import { useAppState } from "@/providers/AppProvider";
 import { sourceLanguageOptions, targetLanguageOptions } from "@/constants/translation";
@@ -18,17 +18,22 @@ export default function HomeScreen() {
     const [drawerOpen, setDrawerOpen] = createSignal(false);
     const [wideScreen, setWideScreen] = createSignal(false);
     const [notice, setNotice] = createSignal<string | null>(null);
-    const combinedMode = () =>
-        translation.state.operation === "respell" && translation.state.translateThenRespell;
-    const hasTranslationPreview = () =>
-        combinedMode() || Boolean(translation.state.translationPreview);
-    const desktopOutput = () => wideScreen() && !isPwa;
-    const splitOutput = () => desktopOutput() && hasTranslationPreview();
-    const copyText = () =>
+    const combinedMode = createMemo(
+        () => translation.state.operation === "respell" && translation.state.translateThenRespell,
+    );
+    const hasTranslationPreview = createMemo(
+        () => combinedMode() || Boolean(translation.state.translationPreview),
+    );
+    const desktopOutput = createMemo(() => wideScreen() && !isPwa);
+    const splitOutput = createMemo(() => desktopOutput() && hasTranslationPreview());
+    const copyText = createMemo(() =>
         hasTranslationPreview()
             ? translation.state.translationPreview
-            : translation.state.displayText;
-    const canCopy = () => translation.state.status === "completed" && copyText().trim().length > 0;
+            : translation.state.displayText,
+    );
+    const canCopy = createMemo(
+        () => translation.state.status === "completed" && copyText().trim().length > 0,
+    );
     const inputOverLimit = () => {
         const limit = inputLimit();
         return limit !== null && characterCount() > limit;
@@ -46,6 +51,12 @@ export default function HomeScreen() {
     let disposed = false;
 
     onSettled(() => {
+        if (isPwa) {
+            return () => {
+                disposed = true;
+                clearTimeout(noticeTimer);
+            };
+        }
         const media = window.matchMedia("(min-width: 900px)");
         const resize = () => {
             setWideScreen(media.matches);
@@ -82,6 +93,7 @@ export default function HomeScreen() {
                 <header class="app-header">
                     <div class="header-left">
                         <button
+                            type="button"
                             class="icon-button sidebar-button"
                             aria-label="Toggle sidebar"
                             aria-expanded={drawerOpen() ? "true" : "false"}
@@ -106,7 +118,7 @@ export default function HomeScreen() {
             <Show when={pwa.state.updateAvailable}>
                 <div class="connection-banner">
                     An update is available.
-                    <button class="text-button" onClick={() => pwa.update()}>
+                    <button type="button" class="text-button" onClick={() => pwa.update()}>
                         Update now
                     </button>
                 </div>
@@ -122,7 +134,14 @@ export default function HomeScreen() {
                     </div>
                 </Show>
                 <main
-                    class={`workspace ${isPwa && translation.state.singleScreen ? "mobile-single-screen" : ""} ${translation.state.mobilePane === "output" ? "show-output" : "show-input"}`}
+                    class={[
+                        "workspace",
+                        {
+                            "mobile-single-screen": isPwa && translation.state.singleScreen,
+                            "show-output": translation.state.mobilePane === "output",
+                            "show-input": translation.state.mobilePane !== "output",
+                        },
+                    ]}
                 >
                     <header class="workspace-header">
                         <h1>{operationLabel()}</h1>
@@ -130,6 +149,7 @@ export default function HomeScreen() {
                     <Show when={isPwa}>
                         <div class="mobile-tabs" role="group" aria-label="Workspace view">
                             <button
+                                type="button"
                                 title="Input"
                                 aria-pressed={
                                     translation.state.mobilePane === "input" ? "true" : "false"
@@ -139,6 +159,7 @@ export default function HomeScreen() {
                                 Input
                             </button>
                             <button
+                                type="button"
                                 title="Output"
                                 aria-pressed={
                                     translation.state.mobilePane === "output" ? "true" : "false"
@@ -181,7 +202,7 @@ export default function HomeScreen() {
                             <TranslationInput />
                             <div class="pane-bottom">
                                 <span
-                                    class={`character-count ${inputOverLimit() ? "over-limit" : ""}`}
+                                    class={["character-count", { "over-limit": inputOverLimit() }]}
                                 >
                                     {characterCount().toLocaleString()}
                                     <Show when={inputLimit()}>
@@ -196,6 +217,7 @@ export default function HomeScreen() {
                         </section>
                         <Show when={!desktopOutput() || !combinedMode()}>
                             <button
+                                type="button"
                                 class="swap-button"
                                 aria-label="Swap source and target languages"
                                 disabled={
@@ -210,7 +232,7 @@ export default function HomeScreen() {
                             </button>
                         </Show>
                         <section
-                            class={`output-pane ${splitOutput() ? "output-pane-split" : ""} ${canCopy() ? "has-copy" : ""}`}
+                            class={["output-pane", { "has-copy": canCopy() }]}
                             aria-label="Output"
                             inert={
                                 isPwa &&
@@ -237,6 +259,7 @@ export default function HomeScreen() {
                                     </Show>
                                     <Show when={canCopy()}>
                                         <button
+                                            type="button"
                                             class="icon-button copy-button"
                                             aria-label={
                                                 hasTranslationPreview()
@@ -257,7 +280,7 @@ export default function HomeScreen() {
                             />
                             <Show when={busy() || translation.state.status === "stopped"}>
                                 <div class="pane-bottom">
-                                    <span class="output-state" role="status">
+                                    <span role="status">
                                         {busy()
                                             ? translation.state.operation === "respell"
                                                 ? "Respelling…"

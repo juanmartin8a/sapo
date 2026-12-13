@@ -1,32 +1,38 @@
-import { Match, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import type { iconAssetNames } from "@/constants/icons";
 
-type IconName =
-    | (typeof iconAssetNames)[number]
-    | "arrow-right-left"
-    | "copy"
-    | "check"
-    | "chevron-down"
-    | "x"
-    | "sun"
-    | "moon"
-    | "sun-moon";
+const INLINE_ICONS = new Set([
+    "arrow-right-left",
+    "copy",
+    "check",
+    "chevron-down",
+    "x",
+    "sun",
+    "moon",
+    "sun-moon",
+] as const);
+
+type InlineIconName = typeof INLINE_ICONS extends Set<infer T> ? T : never;
+type IconName = (typeof iconAssetNames)[number] | InlineIconName;
 
 export default function Icon(props: { name: IconName; size?: number }) {
-    if (
-        props.name === "chevron-down" ||
-        props.name === "arrow-right-left" ||
-        props.name === "copy" ||
-        props.name === "check" ||
-        props.name === "x" ||
-        props.name === "sun" ||
-        props.name === "moon" ||
-        props.name === "sun-moon"
-    ) {
-        return (
+    return (
+        <Show
+            when={INLINE_ICONS.has(props.name as InlineIconName)}
+            fallback={
+                <img
+                    class="icon"
+                    src={`/app/icons/${props.name}.svg`}
+                    alt=""
+                    aria-hidden="true"
+                    width={props.size ?? 20}
+                    height={props.size ?? 20}
+                />
+            }
+        >
             <svg
                 xmlns="http://www.w3.org/2000/svg"
-                class={`icon ${props.name}`}
+                class={["icon", props.name]}
                 width={props.size ?? 20}
                 height={props.size ?? 20}
                 viewBox="0 0 24 24"
@@ -81,16 +87,6 @@ export default function Icon(props: { name: IconName; size?: number }) {
                     </Match>
                 </Switch>
             </svg>
-        );
-    }
-    return (
-        <img
-            class="icon"
-            src={`/app/icons/${props.name}.svg`}
-            alt=""
-            aria-hidden="true"
-            width={props.size ?? 20}
-            height={props.size ?? 20}
-        />
+        </Show>
     );
 }

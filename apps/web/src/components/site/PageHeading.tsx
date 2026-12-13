@@ -1,9 +1,10 @@
-import { For } from "solid-js";
+import { createMemo, For } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createFrogAnimation } from "@/lib/createFrogAnimation";
 import Frog from "./Frog";
+
 export default function PageHeading(props: { title: string; children?: JSX.Element }) {
-    const words = () => props.title.split(" ");
+    const words = createMemo(() => props.title.split(" "));
     const animation = createFrogAnimation(() => words().map(() => 240));
     return (
         <div class="page-heading with-frog">
@@ -14,7 +15,7 @@ export default function PageHeading(props: { title: string; children?: JSX.Eleme
                         {(word, index) => (
                             <span
                                 aria-hidden="true"
-                                class={animation.revealed() < index() ? "unspoken" : ""}
+                                class={{ unspoken: animation.revealed() < index() }}
                             >
                                 {word + (index() < words().length - 1 ? " " : "")}
                             </span>

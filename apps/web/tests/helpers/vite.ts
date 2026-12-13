@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { createServer, type InlineConfig } from "vite";
 
+export const srcAlias = fileURLToPath(new URL("../../src", import.meta.url));
+
 export function createTestServer(config: InlineConfig) {
     return createServer({
         ...config,

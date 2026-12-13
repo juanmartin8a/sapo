@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SiteRouteImport } from './routes/_site'
 import { Route as TranslatorRouteImport } from './routes/_translator'
-import { Route as AppRouteImport } from './routes/app'
 import { Route as PwaRouteImport } from './routes/pwa'
 import { Route as SiteAboutRouteImport } from './routes/_site/about'
 import { Route as SiteContactUsRouteImport } from './routes/_site/contact-us'
@@ -50,11 +49,6 @@ const SiteRoute = SiteRouteImport.update({
 } as any)
 const TranslatorRoute = TranslatorRouteImport.update({
   id: '/_translator',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AppRoute = AppRouteImport.update({
-  id: '/app',
-  path: '/app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PwaRoute = PwaRouteImport.update({
@@ -123,29 +117,29 @@ const ApiPronunciationsRoute = ApiPronunciationsRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppRoute,
+  id: '/app/',
+  path: '/app/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAuthRoute = AppAuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
-  getParentRoute: () => AppRoute,
+  id: '/app/auth',
+  path: '/app/auth',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAuthCallbackRoute = AppAuthCallbackRouteImport.update({
-  id: '/auth-callback',
-  path: '/auth-callback',
-  getParentRoute: () => AppRoute,
+  id: '/app/auth-callback',
+  path: '/app/auth-callback',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppDeleteAccountRoute = AppDeleteAccountRouteImport.update({
-  id: '/delete-account',
-  path: '/delete-account',
-  getParentRoute: () => AppRoute,
+  id: '/app/delete-account',
+  path: '/app/delete-account',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AppRoute,
+  id: '/app/settings',
+  path: '/app/settings',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const PwaIndexRoute = PwaIndexRouteImport.update({
   id: '/',
@@ -208,19 +202,18 @@ const SiteMultilingualPhoneticRepresentationsAboutAttributionRoute =
     getParentRoute: () => SiteRoute,
   } as any)
 const AppApiAuthSplatRoute = AppApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
-  getParentRoute: () => AppRoute,
+  id: '/app/api/auth/$',
+  path: '/app/api/auth/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppApiStripeWebhookRoute = AppApiStripeWebhookRouteImport.update({
-  id: '/api/stripe/webhook',
-  path: '/api/stripe/webhook',
-  getParentRoute: () => AppRoute,
+  id: '/app/api/stripe/webhook',
+  path: '/app/api/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof TranslatorIndexRoute
-  '/app': typeof AppRouteWithChildren
   '/pwa': typeof PwaRouteWithChildren
   '/about': typeof SiteAboutRoute
   '/contact-us': typeof SiteContactUsRoute
@@ -288,7 +281,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_site': typeof SiteRouteWithChildren
   '/_translator': typeof TranslatorRouteWithChildren
-  '/app': typeof AppRouteWithChildren
   '/pwa': typeof PwaRouteWithChildren
   '/_site/about': typeof SiteAboutRoute
   '/_site/contact-us': typeof SiteContactUsRoute
@@ -325,7 +317,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/app'
     | '/pwa'
     | '/about'
     | '/contact-us'
@@ -392,7 +383,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_site'
     | '/_translator'
-    | '/app'
     | '/pwa'
     | '/_site/about'
     | '/_site/contact-us'
@@ -429,10 +419,16 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   SiteRoute: typeof SiteRouteWithChildren
   TranslatorRoute: typeof TranslatorRouteWithChildren
-  AppRoute: typeof AppRouteWithChildren
   PwaRoute: typeof PwaRouteWithChildren
   ApiLanguagesRoute: typeof ApiLanguagesRoute
   ApiPronunciationsRoute: typeof ApiPronunciationsRoute
+  AppAuthRoute: typeof AppAuthRoute
+  AppAuthCallbackRoute: typeof AppAuthCallbackRoute
+  AppDeleteAccountRoute: typeof AppDeleteAccountRoute
+  AppSettingsRoute: typeof AppSettingsRoute
+  AppIndexRoute: typeof AppIndexRoute
+  AppApiAuthSplatRoute: typeof AppApiAuthSplatRoute
+  AppApiStripeWebhookRoute: typeof AppApiStripeWebhookRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -449,13 +445,6 @@ declare module '@tanstack/solid-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof TranslatorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/app': {
-      id: '/app'
-      path: '/app'
-      fullPath: '/app'
-      preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pwa': {
@@ -551,38 +540,38 @@ declare module '@tanstack/solid-router' {
     }
     '/app/': {
       id: '/app/'
-      path: '/'
+      path: '/app'
       fullPath: '/app/'
       preLoaderRoute: typeof AppIndexRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/app/auth': {
       id: '/app/auth'
-      path: '/auth'
+      path: '/app/auth'
       fullPath: '/app/auth'
       preLoaderRoute: typeof AppAuthRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/app/auth-callback': {
       id: '/app/auth-callback'
-      path: '/auth-callback'
+      path: '/app/auth-callback'
       fullPath: '/app/auth-callback'
       preLoaderRoute: typeof AppAuthCallbackRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/app/delete-account': {
       id: '/app/delete-account'
-      path: '/delete-account'
+      path: '/app/delete-account'
       fullPath: '/app/delete-account'
       preLoaderRoute: typeof AppDeleteAccountRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/app/settings': {
       id: '/app/settings'
-      path: '/settings'
+      path: '/app/settings'
       fullPath: '/app/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/pwa/': {
       id: '/pwa/'
@@ -663,17 +652,17 @@ declare module '@tanstack/solid-router' {
     }
     '/app/api/auth/$': {
       id: '/app/api/auth/$'
-      path: '/api/auth/$'
+      path: '/app/api/auth/$'
       fullPath: '/app/api/auth/$'
       preLoaderRoute: typeof AppApiAuthSplatRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
     '/app/api/stripe/webhook': {
       id: '/app/api/stripe/webhook'
-      path: '/api/stripe/webhook'
+      path: '/app/api/stripe/webhook'
       fullPath: '/app/api/stripe/webhook'
       preLoaderRoute: typeof AppApiStripeWebhookRouteImport
-      parentRoute: typeof AppRoute
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -729,28 +718,6 @@ const TranslatorRouteWithChildren = TranslatorRoute._addFileChildren(
   TranslatorRouteChildren,
 )
 
-interface AppRouteChildren {
-  AppAuthRoute: typeof AppAuthRoute
-  AppAuthCallbackRoute: typeof AppAuthCallbackRoute
-  AppDeleteAccountRoute: typeof AppDeleteAccountRoute
-  AppSettingsRoute: typeof AppSettingsRoute
-  AppIndexRoute: typeof AppIndexRoute
-  AppApiAuthSplatRoute: typeof AppApiAuthSplatRoute
-  AppApiStripeWebhookRoute: typeof AppApiStripeWebhookRoute
-}
-
-const AppRouteChildren: AppRouteChildren = {
-  AppAuthRoute: AppAuthRoute,
-  AppAuthCallbackRoute: AppAuthCallbackRoute,
-  AppDeleteAccountRoute: AppDeleteAccountRoute,
-  AppSettingsRoute: AppSettingsRoute,
-  AppIndexRoute: AppIndexRoute,
-  AppApiAuthSplatRoute: AppApiAuthSplatRoute,
-  AppApiStripeWebhookRoute: AppApiStripeWebhookRoute,
-}
-
-const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
-
 interface PwaRouteChildren {
   PwaAuthRoute: typeof PwaAuthRoute
   PwaAuthCallbackRoute: typeof PwaAuthCallbackRoute
@@ -774,10 +741,16 @@ const PwaRouteWithChildren = PwaRoute._addFileChildren(PwaRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   SiteRoute: SiteRouteWithChildren,
   TranslatorRoute: TranslatorRouteWithChildren,
-  AppRoute: AppRouteWithChildren,
   PwaRoute: PwaRouteWithChildren,
   ApiLanguagesRoute: ApiLanguagesRoute,
   ApiPronunciationsRoute: ApiPronunciationsRoute,
+  AppAuthRoute: AppAuthRoute,
+  AppAuthCallbackRoute: AppAuthCallbackRoute,
+  AppDeleteAccountRoute: AppDeleteAccountRoute,
+  AppSettingsRoute: AppSettingsRoute,
+  AppIndexRoute: AppIndexRoute,
+  AppApiAuthSplatRoute: AppApiAuthSplatRoute,
+  AppApiStripeWebhookRoute: AppApiStripeWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -32,22 +32,25 @@
     animation-duration: 180ms;
 }
 
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}
+
 .marketing-site {
     .sapo-frog-transition {
         appearance: none;
         border: 0;
         background: transparent;
-        contain: paint;
         padding: 0;
         -webkit-tap-highlight-color: transparent;
     }
 
     .sapo-frog-transition:disabled {
         opacity: 1;
-    }
-
-    a:not([class]) {
-        color: inherit;
     }
 
     .legal-document {
@@ -171,14 +174,6 @@
     ::selection {
         background: #dce8cb;
         color: #181a18;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        ::view-transition-group(*),
-        ::view-transition-old(*),
-        ::view-transition-new(*) {
-            animation: none !important;
-        }
     }
 
     .page-title {
@@ -365,6 +360,32 @@
         a {
             transition: none;
         }
+    }
+    .frog {
+        width: 88px;
+        flex-shrink: 0;
+        position: relative;
+        cursor: pointer;
+        overflow: visible;
+    }
+    .frog-art {
+        display: block;
+        position: relative;
+        aspect-ratio: 929 / 914;
+    }
+    .frog img {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        height: auto;
+    }
+    .frog .open,
+    .frog.speaking .closed {
+        visibility: hidden;
+    }
+    .frog.speaking .open {
+        visibility: visible;
     }
 }
 .site-footer {
@@ -705,34 +726,5 @@
 @keyframes pulse {
     50% {
         opacity: 0.4;
-    }
-}
-.marketing-site {
-    .frog {
-        width: 88px;
-        flex-shrink: 0;
-        position: relative;
-        cursor: pointer;
-        overflow: visible;
-        contain: none;
-    }
-    .frog-art {
-        display: block;
-        position: relative;
-        aspect-ratio: 929 / 914;
-    }
-    .frog img {
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        width: 100%;
-        height: auto;
-    }
-    .frog .open,
-    .frog.speaking .closed {
-        visibility: hidden;
-    }
-    .frog.speaking .open {
-        visibility: visible;
     }
 }

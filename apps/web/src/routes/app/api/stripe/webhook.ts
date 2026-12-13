@@ -7,7 +7,14 @@ export const Route = createFileRoute("/app/api/stripe/webhook")({
             POST: () =>
                 Response.json(
                     { error: "Billing is not enabled." },
-                    { status: 503, headers: { "Cache-Control": "no-store" } },
+                    {
+                        status: 503,
+                        headers: {
+                            "Cache-Control": "no-store",
+                            "Referrer-Policy": "no-referrer",
+                            "X-Content-Type-Options": "nosniff",
+                        },
+                    },
                 ),
         },
     },

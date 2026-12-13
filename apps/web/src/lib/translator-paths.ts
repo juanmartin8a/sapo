@@ -1,3 +1,7 @@
+export function normalizePath(pathname: string) {
+    return pathname.replace(/\/$/, "") || "/";
+}
+
 export function translatorBase(pathname: string): "" | "/pwa" {
     return /^\/pwa(?:\/|$)/.test(pathname) ? "/pwa" : "";
 }

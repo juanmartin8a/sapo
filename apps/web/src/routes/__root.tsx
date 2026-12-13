@@ -7,7 +7,7 @@ import {
     useLocation,
 } from "@tanstack/solid-router";
 import type { JSX } from "@solidjs/web";
-import { isTranslatorPath, translatorBase } from "@/lib/translator-paths";
+import { translatorBase } from "@/lib/translator-paths";
 import AuthProvider from "@/providers/AuthProvider";
 import SiteThemeProvider from "@/providers/SiteThemeProvider";
 import { loadInitialAuth } from "@/lib/auth-initial";
@@ -62,12 +62,10 @@ function ErrorPage() {
 
 function NotFoundPage() {
     const location = useLocation();
-    const home = () =>
-        isTranslatorPath(location().pathname) ? `${translatorBase(location().pathname)}/` : "/";
     return (
         <main class="message-screen site-themed">
             <h1>Page not found.</h1>
-            <Link to={home()}>Back to SAPO</Link>
+            <Link to={`${translatorBase(location().pathname)}/`}>Back to SAPO</Link>
         </main>
     );
 }

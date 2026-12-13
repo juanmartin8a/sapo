@@ -2,7 +2,7 @@
 export async function fetchData<T>(
     url: string,
     signal: AbortSignal,
-    fetchFn: typeof fetch = fetch,
+    fetchFn: typeof fetch = (input, init) => fetch(input, init),
 ): Promise<T> {
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason);

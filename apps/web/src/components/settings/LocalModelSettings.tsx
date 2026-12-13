@@ -1,4 +1,4 @@
-import { createUniqueId, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
 import { SERVER_PRESETS } from "@sapo/browser-ai/config";
 import ModelSelector from "@/components/local-models/ModelSelector";
@@ -8,6 +8,9 @@ export default function LocalModelSettings() {
     const { localModels, translation, preferencesReady } = useAppState();
     const { state } = localModels;
     const modelWarningId = createUniqueId();
+    const [baseUrlDraft, setBaseUrlDraft] = createSignal(() => state.baseUrl);
+    const [apiKeyDraft, setApiKeyDraft] = createSignal(() => state.apiKey);
+    const [serverModelDraft, setServerModelDraft] = createSignal(() => state.serverModel);
     return (
         <section
             class="settings-section local-model-settings"
@@ -62,7 +65,6 @@ export default function LocalModelSettings() {
                             <label class="local-setting-field">
                                 <span>Acceleration</span>
                                 <SelectControl
-                                    aria-label="Acceleration"
                                     value={state.acceleration}
                                     disabled={state.loading}
                                     onChange={(event) =>
@@ -81,6 +83,7 @@ export default function LocalModelSettings() {
                             <ModelSelector />
                             <div class="local-model-actions">
                                 <button
+                                    type="button"
                                     class="button-primary"
                                     disabled={
                                         !state.browserModel ||
@@ -93,6 +96,7 @@ export default function LocalModelSettings() {
                                     {state.loading ? "Loading model…" : "Load model"}
                                 </button>
                                 <button
+                                    type="button"
                                     class="button-secondary"
                                     disabled={!state.loadedModel && !state.loading}
                                     onClick={() => localModels.unload()}
@@ -123,6 +127,7 @@ export default function LocalModelSettings() {
                                             </small>
                                         </span>
                                         <button
+                                            type="button"
                                             class="text-button"
                                             aria-label={`Remove ${model.name}`}
                                             onClick={() => localModels.removeModel(model.id)}
@@ -144,12 +149,12 @@ export default function LocalModelSettings() {
                         <label class="local-setting-field">
                             <span>Server</span>
                             <SelectControl
-                                aria-label="Server"
                                 value={state.preset}
                                 onChange={(event) => {
                                     const preset = SERVER_PRESETS.find(
                                         (entry) => entry.id === event.currentTarget.value,
-                                    )!;
+                                    );
+                                    if (!preset) return;
                                     localModels.configure({
                                         preset: preset.id,
                                         ...(preset.url ? { baseUrl: preset.url } : {}),
@@ -165,25 +170,29 @@ export default function LocalModelSettings() {
                             <span>API base URL</span>
                             <input
                                 type="url"
-                                value={state.baseUrl}
+                                value={baseUrlDraft()}
                                 spellcheck={false}
                                 autocapitalize="none"
                                 placeholder="http://localhost:11434/v1"
-                                onChange={(event) =>
+                                onInput={(event) => setBaseUrlDraft(event.currentTarget.value)}
+                                onChange={(event) => {
+                                    const baseUrl = event.currentTarget.value.trim();
+                                    setBaseUrlDraft(baseUrl);
                                     localModels.configure({
-                                        baseUrl: event.currentTarget.value.trim(),
+                                        baseUrl,
                                         preset: "custom",
-                                    })
-                                }
+                                    });
+                                }}
                             />
                         </label>
                         <label class="local-setting-field">
                             <span>API key (optional, kept for this session)</span>
                             <input
                                 type="password"
-                                value={state.apiKey}
+                                value={apiKeyDraft()}
                                 autocomplete="off"
                                 spellcheck={false}
+                                onInput={(event) => setApiKeyDraft(event.currentTarget.value)}
                                 onChange={(event) =>
                                     localModels.setApiKey(event.currentTarget.value)
                                 }
@@ -191,6 +200,7 @@ export default function LocalModelSettings() {
                         </label>
                         <div class="local-model-actions">
                             <button
+                                type="button"
                                 class="button-secondary"
                                 disabled={state.discovering}
                                 onClick={() => void localModels.refreshModels()}
@@ -203,15 +213,17 @@ export default function LocalModelSettings() {
                             <span>Model ID (manual override)</span>
                             <input
                                 type="text"
-                                value={state.serverModel}
+                                value={serverModelDraft()}
                                 maxlength={512}
                                 spellcheck={false}
                                 autocapitalize="none"
                                 aria-describedby={
                                     localModels.serverModelNotFound() ? modelWarningId : undefined
                                 }
+                                onInput={(event) => setServerModelDraft(event.currentTarget.value)}
                                 onChange={(event) => {
                                     const model = event.currentTarget.value.trim();
+                                    setServerModelDraft(model);
                                     localModels.configure({
                                         serverModel: model,
                                     });

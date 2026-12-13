@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/solid-router";
 import { createSignal, onSettled, Show } from "solid-js";
 import { getAuthClient, isAuthConfigured } from "@/lib/auth-client";
-import { TERMS_OF_USE_URL, PRIVACY_POLICY_URL } from "@/constants/translation";
+import { TERMS_OF_USE_URL, PRIVACY_POLICY_URL } from "@sapo/client-core/constants/legal";
 import { useAppState } from "@/providers/AppProvider";
 import Icon from "@/components/ui/Icon";
 import FrogImage from "@/components/ui/FrogImage";
@@ -50,6 +50,7 @@ export default function AuthScreen() {
                 </div>
                 <div class="auth-actions">
                     <button
+                        type="button"
                         class="social-button google-button"
                         disabled={Boolean(pending()) || !isAuthConfigured}
                         onClick={() => void signIn("google")}
@@ -58,6 +59,7 @@ export default function AuthScreen() {
                         {pending() === "google" ? "Connecting…" : "Sign in with Google"}
                     </button>
                     <button
+                        type="button"
                         class="social-button apple-button"
                         disabled={Boolean(pending()) || !isAuthConfigured}
                         onClick={() => void signIn("apple")}

@@ -1,6 +1,9 @@
-import { runTranslationStream } from "@sapo/client-core/translation-stream";
-import { getAuthClient, getConvexAccessToken } from "./auth-client";
-import type { TranslationRequest, TranslationStreamToken } from "@/types/translation";
+import {
+    runTranslationStream,
+    type TranslationStreamToken,
+} from "@sapo/client-core/translation-stream";
+import type { TranslationRequest } from "@sapo/client-core/translation-request";
+import { getAuthClient, getConvexAccessToken, isSessionRejectedError } from "./auth-client";
 
 export async function streamTranslation(
     request: TranslationRequest,
@@ -8,6 +11,8 @@ export async function streamTranslation(
     onToken: (token: TranslationStreamToken) => void,
     expectedUserId: string,
 ) {
+    const convexSiteUrl = import.meta.env.VITE_CONVEX_SITE_URL;
+    if (!convexSiteUrl) throw new Error("Couldn’t connect. Check your connection and try again.");
     const streamController = new AbortController();
     const cancel = () => streamController.abort(controller.signal.reason);
     if (controller.signal.aborted) cancel();
@@ -17,7 +22,7 @@ export async function streamTranslation(
         const result = await runTranslationStream(
             {
                 ...request,
-                convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL,
+                convexSiteUrl,
                 streamId: crypto.randomUUID(),
                 abortController: streamController,
             },
@@ -36,15 +41,28 @@ export async function streamTranslation(
                 fetch: globalThis.fetch.bind(globalThis),
                 getAuthContext: async () => {
                     const client = getAuthClient();
-                    const before = (await client.getSession()).data?.user.id;
-                    if (streamController.signal.aborted || !before || before !== expectedUserId)
-                        return null;
-                    const token = await getConvexAccessToken();
+                    const fetchOptions = { signal: streamController.signal };
+                    const beforeSession = await client.getSession({ fetchOptions });
                     if (streamController.signal.aborted) return null;
-                    const after = (await client.getSession()).data?.user.id;
-                    return before === expectedUserId && before === after
-                        ? { token, userId: before }
-                        : null;
+                    if (beforeSession.error && !isSessionRejectedError(beforeSession.error))
+                        throw beforeSession.error;
+                    const before = beforeSession.data?.user.id;
+                    if (!before || before !== expectedUserId) return null;
+                    let token: string;
+                    try {
+                        token = await getConvexAccessToken();
+                    } catch (error) {
+                        if (streamController.signal.aborted || isSessionRejectedError(error))
+                            return null;
+                        throw error;
+                    }
+                    if (streamController.signal.aborted) return null;
+                    const afterSession = await client.getSession({ fetchOptions });
+                    if (streamController.signal.aborted) return null;
+                    if (afterSession.error && !isSessionRejectedError(afterSession.error))
+                        throw afterSession.error;
+                    const after = afterSession.data?.user.id;
+                    return before === after ? { token, userId: before } : null;
                 },
             },
         );
@@ -61,7 +79,11 @@ export async function streamTranslation(
         }
         if (result.type === "auth-error")
             throw new Error("Your session has expired. Please sign in again.");
-        if (result.type === "protocol-error")
+        if (
+            result.type === "protocol-error" ||
+            result.type === "cancelled" ||
+            result.type === "inactive"
+        )
             throw new Error("The response was interrupted. Please try again.");
         if (result.type === "transport-error")
             throw new Error("Couldn’t connect. Check your connection and try again.");

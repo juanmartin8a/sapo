@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
-import { createWebAuthServer } from "./auth.ts";
+import { createWebAuthServer, handleAuthCallback, handleAuthProxy } from "./auth.ts";
 
 const siteUrl = "https://test.convex.site";
 const origin = "https://sapo.example";
@@ -65,7 +65,6 @@ test("a verified cookie supplies the initial profile with no session request or 
             userId: account.id,
             name: account.name,
             email: account.email,
-            expiresAtMs: expiry * 1000,
         },
     });
     assert.ok(!JSON.stringify(result.auth).includes(jwt));
@@ -599,4 +598,125 @@ test("PWA SSR verifies the shared signed session", async () => {
     assert.equal(result.auth.status, "authenticated");
     assert.equal(result.auth.account?.userId, account.id);
     assert.equal(result.headers.get("cache-control"), "private, no-store");
+});
+
+test("auth proxy enforces 16 KiB limit on migrate and returns 400 on malformed JSON", async () => {
+    const oversized = await server().proxy(
+        new Request(`${origin}/app/api/auth/migrate`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin },
+            body: JSON.stringify({ padding: "x".repeat(20_000), cookies: "" }),
+        }),
+    );
+    assert.equal(oversized.status, 413);
+
+    for (const path of ["/app/api/auth/sign-in/social", "/app/api/auth/migrate"]) {
+        for (const body of ["{not-json", "", "null"]) {
+            const response = await server().proxy(
+                new Request(`${origin}${path}`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json", origin },
+                    body,
+                }),
+            );
+            assert.equal(response.status, 400, `${path} (${body})`);
+        }
+    }
+});
+
+test("OAuth callback preserves raw percent-encoded cookie values when confirming session", async () => {
+    let forwardedCookie = "";
+    const encodedToken = "session%25a%3Bb.signature";
+    const response = await server(async (url, init) => {
+        if (String(url).endsWith("/cross-domain/one-time-token/verify")) {
+            return Response.json(
+                { session: { token: "session-a" }, user: account },
+                {
+                    headers: {
+                        "set-cookie": `__Secure-better-auth.session_token=${encodedToken}; Path=/; HttpOnly; Secure`,
+                    },
+                },
+            );
+        }
+        forwardedCookie = new Headers(init?.headers).get("cookie") ?? "";
+        return Response.json({ user: account });
+    }).callback(
+        incoming(
+            "/auth-callback/?ott=one-use-token&flow=browser-nonce",
+            "__Host-sapo-auth-flow=browser-nonce",
+        ),
+    );
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/");
+    assert.equal(forwardedCookie, `__Secure-better-auth.session_token=${encodedToken}`);
+});
+
+test("OAuth callback applies RFC 6265 last-wins order when duplicate Set-Cookie headers arrive", async () => {
+    let forwardedCookie = "";
+    const response = await server(async (url, init) => {
+        if (String(url).endsWith("/cross-domain/one-time-token/verify")) {
+            const headers = new Headers({ "content-type": "application/json" });
+            headers.append(
+                "set-cookie",
+                "__Secure-better-auth.session_token=; Path=/; Max-Age=0; HttpOnly; Secure",
+            );
+            headers.append(
+                "set-cookie",
+                "__Secure-better-auth.session_token=fresh.signature; Path=/; HttpOnly; Secure",
+            );
+            return new Response(JSON.stringify({ session: { token: "fresh" }, user: account }), {
+                headers,
+            });
+        }
+        forwardedCookie = new Headers(init?.headers).get("cookie") ?? "";
+        return Response.json({ user: account });
+    }).callback(
+        incoming(
+            "/auth-callback/?ott=one-use-token&flow=browser-nonce",
+            "__Host-sapo-auth-flow=browser-nonce",
+        ),
+    );
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/");
+    assert.equal(forwardedCookie, "__Secure-better-auth.session_token=fresh.signature");
+});
+
+test("auth proxy matches JSON content-type case-insensitively and rejects non-JSON subtypes", async () => {
+    const accepted = await server(async () => Response.json({ ok: true })).proxy(
+        new Request(`${origin}/app/api/auth/sign-out`, {
+            method: "POST",
+            headers: { "content-type": "Application/JSON; charset=utf-8", origin },
+            body: "{}",
+        }),
+    );
+    assert.equal(accepted.status, 200);
+
+    const rejected = await server().proxy(
+        new Request(`${origin}/app/api/auth/sign-out`, {
+            method: "POST",
+            headers: { "content-type": "application/json-patch+json", origin },
+            body: "{}",
+        }),
+    );
+    assert.equal(rejected.status, 415);
+});
+
+test("unconfigured auth route helpers emit private headers and namespace-scoped redirects", async () => {
+    const proxyResponse = await handleAuthProxy(new Request(`${origin}/app/api/auth/get-session`));
+    assert.equal(proxyResponse.status, 503);
+    assert.equal(proxyResponse.headers.get("cache-control"), "private, no-store");
+    assert.equal(proxyResponse.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(proxyResponse.headers.get("x-content-type-options"), "nosniff");
+
+    for (const [path, expectedLocation] of [
+        ["/auth-callback/", "/auth/?error=sign_in_failed"],
+        ["/pwa/auth-callback/", "/pwa/auth/?error=sign_in_failed"],
+    ]) {
+        const callbackResponse = await handleAuthCallback(new Request(`${origin}${path}`));
+        assert.equal(callbackResponse.status, 303);
+        assert.equal(callbackResponse.headers.get("location"), expectedLocation);
+        assert.equal(callbackResponse.headers.get("cache-control"), "private, no-store");
+        assert.equal(callbackResponse.headers.get("referrer-policy"), "no-referrer");
+        assert.equal(callbackResponse.headers.get("x-content-type-options"), "nosniff");
+    }
 });

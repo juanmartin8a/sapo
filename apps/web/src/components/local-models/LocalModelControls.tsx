@@ -23,16 +23,19 @@ export default function LocalModelControls(props: {
             <Show when={!localOnly()}>
                 <div class="mode-switch local-mode-switch" role="group" aria-label="Model provider">
                     <button
+                        type="button"
                         aria-pressed={!localEnabled() ? "true" : "false"}
                         onClick={() => setEnabled(false)}
                     >
                         Online{" "}
                         <span
-                            class={`connection-dot ${pwa.state.online ? "is-online" : ""}`}
-                            aria-label={pwa.state.online ? "Connected" : "Offline"}
+                            class={["connection-dot", { "is-online": pwa.state.online }]}
+                            aria-hidden="true"
                         />
+                        <span class="sr-only">{pwa.state.online ? "Connected" : "Offline"}</span>
                     </button>
                     <button
+                        type="button"
                         aria-pressed={localEnabled() ? "true" : "false"}
                         onClick={() => setEnabled(true)}
                     >
@@ -55,6 +58,7 @@ export default function LocalModelControls(props: {
                                     when={state.source === "server"}
                                     fallback={
                                         <button
+                                            type="button"
                                             class="button-primary"
                                             disabled={
                                                 state.loading ||
@@ -73,6 +77,7 @@ export default function LocalModelControls(props: {
                                     }
                                 >
                                     <button
+                                        type="button"
                                         class="button-secondary"
                                         disabled={state.discovering}
                                         onClick={() => void localModels.refreshModels()}

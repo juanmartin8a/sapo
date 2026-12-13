@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/solid-router";
 import LocalModelControls from "@/components/local-models/LocalModelControls";
 import LocalModelDropdown from "@/components/local-models/LocalModelDropdown";
-import { createSignal, Show } from "solid-js";
+import { createSignal, createUniqueId, Show } from "solid-js";
 import { useAppState } from "@/providers/AppProvider";
 import {
     respellLanguageOptions,
@@ -20,16 +20,20 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
         translation.usesLocalModel() ||
         (auth.state.status === "authenticated" && auth.state.hasActiveSubscription === true);
     const [animateOptions, setAnimateOptions] = createSignal(false);
+    const sourceId = createUniqueId();
+    const targetId = createUniqueId();
+    const respellId = createUniqueId();
     const { busy } = translation;
     return (
-        <div class={`sidebar-inner ${props.layout === "panel" ? "options-panel" : ""}`}>
+        <div class={["sidebar-inner", { "options-panel": props.layout === "panel" }]}>
             <div
-                class={`sidebar-options ${animateOptions() ? "animate-options" : ""}`}
+                class={["sidebar-options", { "animate-options": animateOptions() }]}
                 aria-busy={preferencesReady() ? "false" : "true"}
             >
                 <div class="operation-mode-row">
                     <div class="mode-switch" role="group" aria-label="Operation">
                         <button
+                            type="button"
                             aria-pressed={
                                 translation.state.operation === "translate" ? "true" : "false"
                             }
@@ -43,6 +47,7 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
                             Translate
                         </button>
                         <button
+                            type="button"
                             aria-pressed={
                                 translation.state.operation === "respell" ? "true" : "false"
                             }
@@ -100,8 +105,9 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
                             </Show>
                             <Show when={isPwa}>
                                 <div class="sidebar-field source-language-field">
-                                    <label>Source:</label>
+                                    <label for={sourceId}>Source:</label>
                                     <LanguageSelector
+                                        id={sourceId}
                                         label="Source"
                                         options={sourceLanguageOptions}
                                         value={translation.state.sourceLanguage}
@@ -112,8 +118,9 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
                                     />
                                 </div>
                                 <div class="sidebar-field">
-                                    <label>Target:</label>
+                                    <label for={targetId}>Target:</label>
                                     <LanguageSelector
+                                        id={targetId}
                                         label="Target"
                                         options={targetLanguageOptions}
                                         value={translation.state.targetLanguage}
@@ -131,16 +138,20 @@ export default function Sidebar(props: { onNavigate?: () => void; layout?: "pane
                                 }
                             >
                                 <div
-                                    class={`sidebar-field respell-option respell-language-field ${captionedSelector() ? "sidebar-field-captioned" : ""}`}
+                                    class={[
+                                        "sidebar-field respell-option respell-language-field",
+                                        { "sidebar-field-captioned": captionedSelector() },
+                                    ]}
                                     aria-hidden={
                                         translation.state.translateThenRespell ? undefined : "true"
                                     }
                                     inert={!translation.state.translateThenRespell}
                                 >
                                     <Show when={!captionedSelector()}>
-                                        <label>Respell:</label>
+                                        <label for={respellId}>Respell:</label>
                                     </Show>
                                     <LanguageSelector
+                                        id={captionedSelector() ? undefined : respellId}
                                         label={isPwa ? "Respell" : "Respell language"}
                                         caption={captionedSelector() ? "Respell" : undefined}
                                         options={respellLanguageOptions}
@@ -172,15 +183,14 @@ function SidebarAccountActions(props: { onNavigate?: () => void }) {
         <footer class="sidebar-footer">
             <Show when={pwa.state.installable && !pwa.state.installed}>
                 <button
+                    type="button"
                     class="sidebar-link"
                     onClick={() => {
                         void pwa.install();
                         props.onNavigate?.();
                     }}
                 >
-                    <span class="install-symbol" aria-hidden="true">
-                        ↓
-                    </span>
+                    <span aria-hidden="true">↓</span>
                     Install SAPO
                 </button>
             </Show>

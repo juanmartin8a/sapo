@@ -29,18 +29,31 @@ export default function TranslationOutput(props: {
         },
     );
     createEffect(
-        () => ({
-            preview: translation.state.translationPreview,
-            output: translation.state.displayText,
-        }),
+        () => translation.state.translationPreview,
         () => {
-            if (preview && previewStickToBottom) preview.scrollTop = preview.scrollHeight;
+            if (preview && !preview.isConnected) preview = undefined;
+            if (preview) {
+                if (previewStickToBottom) preview.scrollTop = preview.scrollHeight;
+            } else if (output && stickToBottom) {
+                output.scrollTop = output.scrollHeight;
+            }
+        },
+    );
+    createEffect(
+        () => translation.state.displayText,
+        () => {
             if (output && stickToBottom) output.scrollTop = output.scrollHeight;
         },
+    );
+    const Placeholder = (placeholderProps: { label: string }) => (
+        <p class={["output-placeholder", { breathing: translation.state.status === "loading" }]}>
+            {translation.state.status === "loading" ? "Loading…" : placeholderProps.label}
+        </p>
     );
     const RespellingCopyButton = () => (
         <Show when={canCopyRespelling()}>
             <button
+                type="button"
                 class="icon-button respelling-copy-button"
                 aria-label="Copy respelling"
                 title="Copy respelling"
@@ -54,15 +67,9 @@ export default function TranslationOutput(props: {
         <Show
             when={translation.state.displayText}
             fallback={
-                <p
-                    class={`output-placeholder ${translation.state.status === "loading" ? "breathing" : ""}`}
-                >
-                    {translation.state.status === "loading"
-                        ? "Loading…"
-                        : translation.state.operation === "respell"
-                          ? "Respelling"
-                          : "Translation"}
-                </p>
+                <Placeholder
+                    label={translation.state.operation === "respell" ? "Respelling" : "Translation"}
+                />
             }
         >
             <p class="translation-text" dir="auto">
@@ -74,7 +81,7 @@ export default function TranslationOutput(props: {
         </Show>
     );
     const Frog = () => (
-        <div class={`frog ${mouthOpen() ? "frog-speaking" : ""}`} aria-hidden="true">
+        <div class={["frog", { "frog-speaking": mouthOpen() }]} aria-hidden="true">
             <FrogImage class="frog-closed" pose="closed" />
             <FrogImage class="frog-open" pose="open" />
         </div>
@@ -100,7 +107,7 @@ export default function TranslationOutput(props: {
             <Show when={translation.state.translationPreview}>
                 <TranslationPreview text={translation.state.translationPreview} />
             </Show>
-            <div class={`respelling-output ${props.combined ? "respelling-output-with-copy" : ""}`}>
+            <div class={["respelling-output", { "respelling-output-with-copy": props.combined }]}>
                 <Show when={props.combined}>
                     <RespellingCopyButton />
                 </Show>
@@ -112,7 +119,7 @@ export default function TranslationOutput(props: {
     return (
         <Show when={props.split} fallback={<OriginalOutput />}>
             <div
-                class={`output-layout-split ${translationCollapsed() ? "translation-collapsed" : ""}`}
+                class={["output-layout-split", { "translation-collapsed": translationCollapsed() }]}
             >
                 <div class="translation-output-row">
                     <div
@@ -135,15 +142,7 @@ export default function TranslationOutput(props: {
                     >
                         <Show
                             when={translation.state.translationPreview}
-                            fallback={
-                                <p
-                                    class={`output-placeholder ${translation.state.status === "loading" ? "breathing" : ""}`}
-                                >
-                                    {translation.state.status === "loading"
-                                        ? "Loading…"
-                                        : "Translation"}
-                                </p>
-                            }
+                            fallback={<Placeholder label="Translation" />}
                         >
                             <p class="translation-text" dir="auto">
                                 {translation.state.translationPreview}
@@ -153,6 +152,7 @@ export default function TranslationOutput(props: {
                 </div>
                 <div class="translation-output-divider">
                     <button
+                        type="button"
                         class="desktop-translation-collapse-button"
                         aria-expanded={translationCollapsed() ? "false" : "true"}
                         aria-controls={previewId}

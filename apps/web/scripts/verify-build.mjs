@@ -47,16 +47,17 @@ function pageText(html) {
         .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
         .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/<[^>]*>/g, " ")
-        .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, entity) =>
-            entity.startsWith("#")
+        .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (_, raw) => {
+            const entity = raw.toLowerCase();
+            return entity.startsWith("#")
                 ? String.fromCodePoint(
                       parseInt(
                           entity.slice(entity[1] === "x" ? 2 : 1),
                           entity[1] === "x" ? 16 : 10,
                       ),
                   )
-                : entities[entity],
-        )
+                : entities[entity];
+        })
         .replace(/\s+/g, " ")
         .trim();
 }
@@ -98,10 +99,57 @@ assert.equal(manifest.id, "/pwa/");
 assert.equal(manifest.scope, "/pwa/");
 assert.equal(manifest.start_url, "/pwa/");
 const config = JSON.parse(await readFile(new URL(".vercel/output/config.json", root), "utf8"));
-const rules = JSON.stringify(config.routes);
-assert.ok(rules.includes("application/json"), "Missing Apple association response header");
-assert.ok(rules.includes("no-cache"), "Missing PWA update cache policy");
-assert.ok(rules.includes("no-store"), "Missing translator cache policy");
+
+function compileRouteRegex(src) {
+    const body = src.replace(/^\^/, "").replace(/\$$/, "");
+    return new RegExp(`^(?:${body})$`);
+}
+
+function resolvedHeaders(path) {
+    const headers = {};
+    for (const route of config.routes) {
+        if (route.handle === "filesystem") break;
+        if (!route.src || !compileRouteRegex(route.src).test(path)) continue;
+        if (route.headers) {
+            for (const [key, value] of Object.entries(route.headers))
+                headers[key.toLowerCase()] = value;
+        }
+        if (route.status || !route.continue) break;
+    }
+    return headers;
+}
+
+assert.equal(
+    resolvedHeaders("/.well-known/apple-app-site-association")["content-type"],
+    "application/json",
+    "Missing Apple association response header",
+);
+for (const path of ["/app/sw.js", "/pwa/sw.js", "/pwa/manifest.webmanifest"]) {
+    assert.equal(
+        resolvedHeaders(path)["cache-control"],
+        "no-cache",
+        `Missing PWA update cache policy: ${path}`,
+    );
+}
+for (const path of ["/", "/auth/", "/settings/", "/pwa/", "/app/api/auth/get-session"]) {
+    assert.match(
+        resolvedHeaders(path)["cache-control"] ?? "",
+        /no-store/,
+        `Missing translator cache policy: ${path}`,
+    );
+}
+for (const path of [
+    "/app/images/sapo-frog.svg",
+    "/app/icons/arrow-right.svg",
+    "/pwa/icons/app-192.png",
+    "/pwa/offline.html",
+]) {
+    assert.match(
+        resolvedHeaders(path)["cache-control"] ?? "",
+        /public/,
+        `Static asset should be cacheable: ${path}`,
+    );
+}
 
 // Follow the subset of Vercel's routing model used by this build. Header-only
 // routes are terminal unless continue=true; a local Nitro preview skips this layer.
@@ -121,7 +169,7 @@ async function deploymentTarget(path) {
             }
             continue;
         }
-        if (!route.src || !new RegExp(`^${route.src}$`).test(target)) continue;
+        if (!route.src || !compileRouteRegex(route.src).test(target)) continue;
         if (route.status) return route.headers?.Location ?? target;
         target = route.dest ?? target;
         if (!route.continue) return target;
@@ -170,7 +218,7 @@ for (const file of ["sapo-frog.svg", "sapo-frog-open.svg"]) {
         config.routes.some(
             (route) =>
                 route.src &&
-                new RegExp(`^${route.src}$`).test(path) &&
+                compileRouteRegex(route.src).test(path) &&
                 route.status === 308 &&
                 route.headers?.Location === target,
         ),
@@ -236,7 +284,7 @@ for (const basePath of ["", "/pwa"]) {
     for (const path of ["/", "/auth/", "/settings/", "/settings/local-ai/", deletion]) {
         const response = await handler.fetch(new Request(`https://sapo.example${basePath}${path}`));
         assert.equal(response.status, 200, `${basePath}${path}`);
-        assert.match(response.headers.get("cache-control"), /no-store/);
+        assert.match(response.headers.get("cache-control") ?? "", /no-store/);
         const html = await response.text();
         assert.equal(hasTranslatorStyles(html), true, `Missing translator CSS: ${basePath}${path}`);
         assert.equal(html.includes('rel="manifest"'), basePath === "/pwa", `${basePath}${path}`);

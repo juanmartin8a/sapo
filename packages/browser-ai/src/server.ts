@@ -52,20 +52,43 @@ async function serverFetch(
     return response;
 }
 
+const INVALID_MODEL_LIST_ERROR =
+    "The server returned an invalid model list. You can enter a model ID manually in Settings.";
+
 export async function listServerModels(
     connection: ServerConnection,
     signal: AbortSignal,
 ): Promise<string[]> {
     const deadline = AbortSignal.timeout(15_000);
-    const response = await serverFetch(connection, "models", AbortSignal.any([signal, deadline]));
-    const json = await response.json();
-    if (!json || !Array.isArray(json.data))
-        throw new Error(
-            "The server returned an invalid model list. You can enter a model ID manually in Settings.",
-        );
+    const combined = AbortSignal.any([signal, deadline]);
+    let json: unknown;
+    try {
+        const response = await serverFetch(connection, "models", combined);
+        try {
+            json = await response.json();
+        } catch (error) {
+            if (signal.aborted || deadline.aborted) throw error;
+            throw new Error(INVALID_MODEL_LIST_ERROR, { cause: error });
+        }
+    } catch (error) {
+        if (signal.aborted) throw signal.reason;
+        if (deadline.aborted)
+            throw new Error(
+                "Connecting to the local server timed out. Check that the server is running and try again.",
+                { cause: error },
+            );
+        throw error;
+    }
+    if (
+        !json ||
+        typeof json !== "object" ||
+        !("data" in json) ||
+        !Array.isArray((json as { data?: unknown }).data)
+    )
+        throw new Error(INVALID_MODEL_LIST_ERROR);
     return [
         ...new Set<string>(
-            json.data.flatMap((model: unknown) =>
+            (json as { data: unknown[] }).data.flatMap((model: unknown) =>
                 model &&
                 typeof model === "object" &&
                 "id" in model &&

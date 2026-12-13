@@ -1,6 +1,15 @@
-import { Link, createFileRoute } from "@tanstack/solid-router";
+import { createFileRoute } from "@tanstack/solid-router";
+import DatabaseResourceLinks from "@/components/site/DatabaseResourceLinks";
 import MarkdownDocument from "@/components/site/MarkdownDocument";
 import markdown from "@/lib/content/database-attribution.md?raw";
+
+const LINKS = [
+    {
+        to: "/multilingual-phonetic-representations/about/",
+        label: "About the database",
+    },
+] as const;
+
 export const Route = createFileRoute(
     "/_site/multilingual-phonetic-representations/about/attribution",
 )({
@@ -16,17 +25,7 @@ export const Route = createFileRoute(
     }),
     component: () => (
         <MarkdownDocument markdown={markdown} linksInNewTab>
-            <nav class="resource-section" aria-label="Database resources">
-                <Link
-                    class="resource-link"
-                    to="/multilingual-phonetic-representations/about/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    <span class="link-label">{"About the database "}</span>
-                    <span aria-hidden="true">{"→"}</span>
-                </Link>
-            </nav>
+            <DatabaseResourceLinks links={LINKS} />
         </MarkdownDocument>
     ),
 });

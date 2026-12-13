@@ -1,9 +1,14 @@
 import {
+    AUTO_DETECT_LANGUAGE_LABEL,
+    DEFAULT_TARGET_LANGUAGE_ID,
+    languages,
+} from "@sapo/client-core/constants/languages";
+import type { SubscriptionUsageOperation as TransformationOperation } from "@sapo/backend/constants/subscriptions";
+import {
     PREFERENCES_STORAGE_KEY,
     sourceLanguageOptions,
     targetLanguageOptions,
 } from "@/constants/translation";
-import type { TransformationOperation } from "@/types/translation";
 
 const languageNames = new Set(targetLanguageOptions);
 const sourceLanguageNames = new Set(sourceLanguageOptions);
@@ -19,8 +24,8 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
     operation: "translate",
-    sourceLanguage: "Auto-detect",
-    targetLanguage: "English",
+    sourceLanguage: AUTO_DETECT_LANGUAGE_LABEL,
+    targetLanguage: languages[DEFAULT_TARGET_LANGUAGE_ID],
     respellLanguage: "Source",
     translateThenRespell: false,
     singleScreen: false,
@@ -62,7 +67,10 @@ export function loadPreferences() {
 
 export function savePreferences(preferences: Preferences) {
     try {
-        localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+        localStorage.setItem(
+            PREFERENCES_STORAGE_KEY,
+            JSON.stringify(parsePreferences(preferences)),
+        );
     } catch {
         /* Preferences are optional when browser storage is unavailable. */
     }

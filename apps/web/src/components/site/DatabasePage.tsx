@@ -7,6 +7,7 @@ const filters = [
     { key: "source", label: "Source language" },
     { key: "target", label: "Target language" },
 ] as const;
+const LOADING_ROWS = Array.from({ length: 6 });
 
 export default function DatabasePage() {
     const search = useSearch({ from: "/_site/multilingual-phonetic-representations/" });
@@ -112,11 +113,9 @@ export default function DatabasePage() {
                         </div>
                     </Match>
                     <Match when={state.resultsStatus === "loading" && state.rows.length === 0}>
-                        <div class="loading-rows" aria-label="Loading pronunciations">
+                        <div>
                             <p class="loading-label">Loading pronunciations…</p>
-                            <For each={Array.from({ length: 6 })}>
-                                {() => <div class="loading-row" />}
-                            </For>
+                            <For each={LOADING_ROWS}>{() => <div class="loading-row" />}</For>
                         </div>
                     </Match>
                     <Match when={state.rows.length === 0}>
@@ -127,7 +126,7 @@ export default function DatabasePage() {
                     </Match>
                     <Match when={state.rows.length > 0}>
                         <div
-                            class={`result-list ${state.resultsStatus === "loading" ? "loading" : ""}`}
+                            class={["result-list", { loading: state.resultsStatus === "loading" }]}
                         >
                             <div
                                 class="table-results"

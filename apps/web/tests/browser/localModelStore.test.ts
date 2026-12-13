@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { createRoot, createStore, flush } from "solid-js";
-import { createTestServer } from "../helpers/vite.ts";
+import { deferred } from "../helpers/async.ts";
+import { mockGlobals } from "../helpers/globals.ts";
+import { createTestServer, srcAlias } from "../helpers/vite.ts";
 import type { createBrowserModel } from "../../src/lib/local-models/browser.ts";
 
 const saved = new Map<string, string>();
-Object.assign(globalThis, {
-    localStorage: {
-        getItem: (key: string) => saved.get(key) ?? null,
-        setItem: (key: string, value: string) => saved.set(key, value),
-    },
-});
 const runtime = {
     createStore,
     engine: {
@@ -20,9 +16,15 @@ const runtime = {
         generate: async () => "",
     } as ReturnType<typeof createBrowserModel>,
 };
-Object.assign(globalThis, { __sapoLocalTest: runtime });
+mockGlobals(after, {
+    localStorage: {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => saved.set(key, value),
+    },
+    __sapoLocalTest: runtime,
+});
 const server = await createTestServer({
-    resolve: { alias: { "@": new URL("../../src", import.meta.url).pathname } },
+    resolve: { alias: { "@": srcAlias } },
     plugins: [
         {
             name: "local-model-test-services",
@@ -47,16 +49,13 @@ const { createLocalModelStore } = (await server.ssrLoadModule(
 function store(onChange = () => {}) {
     saved.clear();
     return createRoot((dispose) => {
-        after(dispose);
-        return createLocalModelStore(onChange);
+        const instance = createLocalModelStore(onChange);
+        after(() => {
+            instance.dispose();
+            dispose();
+        });
+        return instance;
     });
-}
-function deferred<T>() {
-    let resolve!: (value: T) => void;
-    const promise = new Promise<T>((done) => {
-        resolve = done;
-    });
-    return { promise, resolve };
 }
 
 test("preferences persist new values immediately without credentials and stores stay isolated", () => {
@@ -309,4 +308,61 @@ test("a failed browser worker clears the loaded selection so it can be loaded ag
     await models.loadModel();
     flush();
     assert.equal(models.state.loadedModel, models.state.browserModel);
+});
+
+test("synchronous configure and setApiKey calls stay consistent before flush", async (context) => {
+    const requests: { url: string; auth: string | null }[] = [];
+    context.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+        requests.push({
+            url,
+            auth: new Headers(init?.headers).get("authorization"),
+        });
+        return Response.json({ data: [{ id: "discovered" }] });
+    });
+
+    const models = store();
+    models.configure({ enabled: true, baseUrl: "http://localhost:9999/v1" });
+    models.setApiKey("secret");
+    models.configure({ serverModel: "manual-override" });
+    await models.refreshModels();
+    flush();
+    assert.deepEqual(requests[0], {
+        url: "http://localhost:9999/v1/models",
+        auth: "Bearer secret",
+    });
+    assert.equal(models.state.serverModel, "manual-override");
+
+    // Switching server URL clears apiKey synchronously before the next request.
+    models.configure({ baseUrl: "http://localhost:8888/v1" });
+    await models.refreshModels();
+    flush();
+    assert.deepEqual(requests[1], {
+        url: "http://localhost:8888/v1/models",
+        auth: null,
+    });
+    assert.equal(models.state.serverModel, "discovered");
+});
+
+test("uppercase shard suffixes are stripped from display names and stale unload rejections are ignored", async (context) => {
+    const unloadFailure = deferred<void>();
+    context.mock.method(runtime.engine, "unload", () => unloadFailure.promise);
+
+    const models = store();
+    await models.importFiles([
+        new File(["GGUF1234"], "Model-00002-OF-00002.GGUF"),
+        new File(["GGUF1234"], "Model-00001-OF-00002.GGUF"),
+    ]);
+    flush();
+    assert.equal(models.state.browserModels[0].name, "Model.GGUF");
+    assert.equal(models.state.browserModels[0].size, 16);
+
+    await models.loadModel();
+    flush();
+    models.unload();
+    models.configure({ source: "server" });
+    unloadFailure.reject(new Error("Stale unload failure"));
+    await Promise.resolve();
+    await Promise.resolve();
+    flush();
+    assert.equal(models.state.error, null);
 });

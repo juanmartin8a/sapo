@@ -5,17 +5,28 @@ import { AUTH_BASE_PATH } from "./auth-bootstrap";
 
 let cachedToken: { value: string; userId: string; expiresAtMs: number } | null = null;
 let tokenPromise: Promise<string> | null = null;
+let lastSessionUserId: string | null = null;
 let tokenGeneration = 0;
 
 export function clearConvexAccessToken() {
     cachedToken = null;
     tokenPromise = null;
+    lastSessionUserId = null;
     ++tokenGeneration;
 }
 
 export const isAuthConfigured = Boolean(
     import.meta.env.VITE_CONVEX_SITE_URL && import.meta.env.VITE_CONVEX_URL,
 );
+
+export function isSessionRejectedError(error: unknown): boolean {
+    return Boolean(
+        error &&
+        typeof error === "object" &&
+        (("status" in error && (error.status === 401 || error.status === 403)) ||
+            ("code" in error && error.code === "ACCOUNT_CHANGED")),
+    );
+}
 
 function createWebAuthClient() {
     return createAuthClient({
@@ -29,14 +40,25 @@ function createWebAuthClient() {
                     name: "SAPO session cache",
                     hooks: {
                         onSuccess(context) {
-                            const path = new URL(context.request.url).pathname;
-                            if (
-                                path.endsWith("/sign-out") ||
-                                path.endsWith("/delete-user") ||
-                                (path.endsWith("/get-session") &&
-                                    context.data?.user?.id !== cachedToken?.userId)
-                            )
+                            const path = new URL(context.request.url, window.location.origin)
+                                .pathname;
+                            if (path.endsWith("/sign-out") || path.endsWith("/delete-user")) {
                                 clearConvexAccessToken();
+                            } else if (path.endsWith("/get-session")) {
+                                const sessionUserId = context.data?.user?.id ?? null;
+                                if (
+                                    !sessionUserId ||
+                                    (cachedToken && sessionUserId !== cachedToken.userId) ||
+                                    (lastSessionUserId && sessionUserId !== lastSessionUserId)
+                                ) {
+                                    clearConvexAccessToken();
+                                } else if (lastSessionUserId === null) {
+                                    // Detach any pre-session in-flight token fetch so subsequent
+                                    // callers fetch fresh credentials for this verified user.
+                                    tokenPromise = null;
+                                }
+                                lastSessionUserId = sessionUserId;
+                            }
                         },
                     },
                 },
@@ -57,17 +79,23 @@ export function getAuthClient() {
 export async function getConvexAccessToken(forceRefresh = false) {
     if (!forceRefresh && cachedToken && cachedToken.expiresAtMs > Date.now() + 30_000)
         return cachedToken.value;
-    if (tokenPromise) return tokenPromise;
+    if (!forceRefresh && tokenPromise) return tokenPromise;
     const run = tokenGeneration;
-    tokenPromise = (async () => {
+    const pending = (async () => {
         const { data, error } = await getAuthClient().convex.token();
-        if (error || !data?.token)
+        if (error || !data?.token) {
+            if (run === tokenGeneration && (error?.status === 401 || error?.status === 403))
+                clearConvexAccessToken();
             throw Object.assign(new Error("Please sign in to continue."), {
                 status: error?.status,
             });
+        }
         // Decoding controls refresh timing only. Convex verifies the token itself.
         const claims = decodeJwt(data.token);
-        if (run !== tokenGeneration) throw new Error("Your account changed. Please try again.");
+        if (run !== tokenGeneration || (lastSessionUserId && claims.sub !== lastSessionUserId))
+            throw Object.assign(new Error("Your account changed. Please try again."), {
+                code: "ACCOUNT_CHANGED",
+            });
         if (claims.sub && claims.exp)
             cachedToken = {
                 value: data.token,
@@ -76,7 +104,8 @@ export async function getConvexAccessToken(forceRefresh = false) {
             };
         return data.token;
     })().finally(() => {
-        if (run === tokenGeneration) tokenPromise = null;
+        if (tokenPromise === pending) tokenPromise = null;
     });
-    return tokenPromise;
+    tokenPromise = pending;
+    return pending;
 }

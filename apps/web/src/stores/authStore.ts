@@ -8,21 +8,13 @@ import {
     getAuthClient,
     getConvexAccessToken,
     isAuthConfigured,
+    isSessionRejectedError,
 } from "@/lib/auth-client";
 import { clearLegacyAuth, migrateLegacySession, readLegacyAccountPreview } from "@/lib/auth-legacy";
 import type { AccountPreview } from "@/lib/auth-preview";
-import { AUTH_REFRESH_INTERVAL_MS, type AuthBootstrap } from "../lib/auth-bootstrap";
+import { AUTH_REFRESH_INTERVAL_MS, type AuthBootstrap } from "@/lib/auth-bootstrap";
 
 const PLAN_CHECK_ERROR = "Couldn’t check your plan. Refresh to try again.";
-
-function sessionRejected(error: unknown) {
-    return (
-        error &&
-        typeof error === "object" &&
-        "status" in error &&
-        (error.status === 401 || error.status === 403)
-    );
-}
 
 export function createAuthStore(initialAuth?: AuthBootstrap) {
     const [state, setState] = createStore({
@@ -56,14 +48,23 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
     function setAccountPreview(preview: AccountPreview | null) {
         if (previewTimer) clearTimeout(previewTimer);
         previewTimer = null;
+        if (preview && preview.expiresAtMs <= Date.now()) preview = null;
         setState((draft) => {
             draft.accountPreview = preview;
         });
         if (preview) {
-            previewTimer = setTimeout(
-                () => setAccountPreview(null),
-                Math.min(Math.max(0, preview.expiresAtMs - Date.now()), 2_147_483_647),
-            );
+            const clearExpired = () => {
+                const remaining = preview.expiresAtMs - Date.now();
+                if (remaining > 0) {
+                    previewTimer = setTimeout(clearExpired, Math.min(remaining, 2_147_483_647));
+                    return;
+                }
+                previewTimer = null;
+                setState((draft) => {
+                    draft.accountPreview = null;
+                });
+            };
+            clearExpired();
         }
     }
 
@@ -79,7 +80,10 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
         status: "checking" | "signed_out" = "signed_out",
         preview: AccountPreview | null = null,
     ) {
-        if (status === "signed_out") lastVerifiedAtMs = Date.now();
+        if (status === "signed_out") {
+            lastVerifiedAtMs = Date.now();
+            clearConvexAccessToken();
+        }
         clearSubscription();
         planRefreshController?.abort();
         planRefreshController = null;
@@ -231,7 +235,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                 subscribeToPlan(userId);
             } catch (error) {
                 if (run !== generation) return;
-                if (sessionRejected(error)) {
+                if (isSessionRejectedError(error)) {
                     reset();
                     return;
                 }
@@ -293,6 +297,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                 const payload = (await response.json().catch(() => null)) as {
                     error?: unknown;
                 } | null;
+                if (planRefreshController !== controller) return;
                 if (payload?.error === SUBSCRIPTION_QUOTA_ERROR_CODES.USER_DELETION_IN_PROGRESS) {
                     setState((draft) => {
                         draft.planRefreshError = "Account deletion is in progress.";
@@ -367,13 +372,18 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
             let run = generation;
             try {
                 const migrated = await migrateLegacySession();
-                if (disposed || signingOut) return;
+                if (disposed || signingOut || run !== generation) return;
                 if (!migrated && initialAuth?.status === "signed_out") {
                     lastVerifiedAtMs = Date.now();
                     return;
                 }
                 await refreshPromise;
+                if (disposed || signingOut || run !== generation) return;
                 if (!migrated && initialAuth?.account && state.status === "authenticated") {
+                    if (!isAuthConfigured || !import.meta.env.VITE_CONVEX_URL) {
+                        reset();
+                        return;
+                    }
                     // SSR already verified the cached identity. Connect to Convex
                     // once; do not repeat the full session handshake on each reload.
                     run = ++generation;
@@ -393,11 +403,12 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
                         return;
                     }
                     clearConvexAccessToken();
+                    reset("checking");
                 }
                 await refreshSession();
             } catch (error) {
                 if (run !== generation) return;
-                if (sessionRejected(error)) {
+                if (isSessionRejectedError(error)) {
                     reset();
                     return;
                 }
@@ -420,6 +431,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
 
     return {
         state,
+        isRefreshing: () => Boolean(refreshPromise || initializing),
         initialize,
         refreshIfStale,
         refreshSession,
@@ -433,6 +445,7 @@ export function createAuthStore(initialAuth?: AuthBootstrap) {
             planRefreshController?.abort();
             planRefreshController = null;
             if (previewTimer) clearTimeout(previewTimer);
+            previewTimer = null;
             void client?.close();
             client = null;
         },

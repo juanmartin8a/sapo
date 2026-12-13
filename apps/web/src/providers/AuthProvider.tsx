@@ -26,8 +26,10 @@ export default function AuthProvider(props: {
             userId: auth.state.status === "checking" ? undefined : auth.state.userId,
             revision: auth.state.sessionRevision,
         }),
-        ({ channel, userId }) => {
-            if (userId !== undefined) channel?.postMessage({ userId });
+        ({ channel, userId, revision }, previous) => {
+            if (!channel || userId === undefined) return;
+            if (userId === null && !previous?.channel && revision === 0) return;
+            channel.postMessage({ userId });
         },
     );
 
@@ -49,7 +51,8 @@ export default function AuthProvider(props: {
                     data &&
                     (data.userId === null || typeof data.userId === "string") &&
                     (data.userId !== auth.state.userId ||
-                        (data.userId === null && auth.state.status === "checking"))
+                        (data.userId === null &&
+                            (auth.state.status === "checking" || auth.isRefreshing())))
                 )
                     void auth.handleSessionChange(data.userId);
             };
@@ -60,7 +63,11 @@ export default function AuthProvider(props: {
             window.removeEventListener("focus", refresh);
             document.removeEventListener("visibilitychange", refresh);
             window.removeEventListener("storage", storage);
-            channel?.close();
+            if (channel) {
+                channel.onmessage = null;
+                channel.close();
+            }
+            setSyncChannel(null);
             auth.dispose();
         };
     });

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRoot, createStore, flush } from "solid-js";
+import { deferred, nextTick } from "../helpers/async.ts";
+import { mockGlobals } from "../helpers/globals.ts";
 import { createTestServer } from "../helpers/vite.ts";
 import { readAccountPreview } from "../../src/lib/auth-preview.ts";
 import type { AuthBootstrap } from "../../src/lib/auth-bootstrap.ts";
@@ -14,19 +16,21 @@ type Subscription = {
     access_expires_at_ms?: number;
 };
 const user: User = { id: "first", name: "First", email: "first@example.com" };
-let session: SessionResult = { data: { user } };
-let readSession = async (): Promise<SessionResult> => session;
-let readUser = async () =>
-    session.data ? { _id: session.data.user.id, ...session.data.user } : null;
+let session: SessionResult;
+let readSession: () => Promise<SessionResult>;
+let readUser: () => Promise<(User & { _id: string }) | null>;
 let listeners: { update: (value: Subscription) => void; error: () => void; active: boolean }[] = [];
 let authChanges = 0;
 let cachedSession: unknown = null;
 let cookie = "";
 let cacheReads = 0;
 let tokenCalls = 0;
+let tokenClears = 0;
 const runtime = {
     createStore,
-    clearConvexAccessToken() {},
+    clearConvexAccessToken() {
+        tokenClears++;
+    },
     clearLegacyAuth() {},
     migrateLegacySession: async () => false,
     readLegacyAccountPreview: () =>
@@ -39,11 +43,6 @@ const runtime = {
         }),
     getAuthClient: () => ({
         getSession: () => readSession(),
-        getSessionData: () => {
-            cacheReads++;
-            return cachedSession;
-        },
-        getCookie: () => cookie,
         signOut: async () => {
             session = { data: null };
             cachedSession = null;
@@ -56,6 +55,13 @@ const runtime = {
         return "verified-token";
     },
     isAuthConfigured: true,
+    isSessionRejectedError: (error: unknown) =>
+        Boolean(
+            error &&
+            typeof error === "object" &&
+            (("status" in error && (error.status === 401 || error.status === 403)) ||
+                ("code" in error && error.code === "ACCOUNT_CHANGED")),
+        ),
     ConvexHttpClient: class {
         setAuth() {}
         query() {
@@ -81,7 +87,7 @@ const runtime = {
         async close() {}
     },
 };
-Object.assign(globalThis, { __sapoAuthTest: runtime });
+mockGlobals(after, { __sapoAuthTest: runtime });
 const server = await createTestServer({
     define: {
         "import.meta.env.VITE_CONVEX_URL": JSON.stringify("https://test.convex.cloud"),
@@ -93,8 +99,10 @@ const server = await createTestServer({
             name: "auth-test-services",
             enforce: "pre",
             resolveId(id) {
-                if (id === "@/lib/auth-preview")
-                    return fileURLToPath(new URL("../../src/lib/auth-preview.ts", import.meta.url));
+                if (id === "@/lib/auth-bootstrap")
+                    return fileURLToPath(
+                        new URL("../../src/lib/auth-bootstrap.ts", import.meta.url),
+                    );
                 if (
                     [
                         "solid-js",
@@ -110,7 +118,7 @@ const server = await createTestServer({
                 if (id === "\0solid-js")
                     return "export const { createStore } = globalThis.__sapoAuthTest;";
                 if (id === "\0@/lib/auth-client")
-                    return "export const { clearConvexAccessToken, getAuthClient, getConvexAccessToken, isAuthConfigured } = globalThis.__sapoAuthTest;";
+                    return "export const { clearConvexAccessToken, getAuthClient, getConvexAccessToken, isAuthConfigured, isSessionRejectedError } = globalThis.__sapoAuthTest;";
                 if (id === "\0convex/browser")
                     return "export const { ConvexClient, ConvexHttpClient } = globalThis.__sapoAuthTest;";
                 if (id === "\0@/lib/auth-legacy")
@@ -139,8 +147,10 @@ function setup(
     cookie = options.cookie ?? "";
     cacheReads = 0;
     tokenCalls = 0;
+    tokenClears = 0;
     runtime.migrateLegacySession = async () => false;
-    Object.assign(globalThis, {
+    const restoreGlobals: (() => void)[] = [];
+    mockGlobals((fn) => restoreGlobals.push(fn), {
         window: { location: { href: options.href ?? "https://sapo.example/" } },
     });
     let dispose!: () => void;
@@ -153,6 +163,7 @@ function setup(
         dispose() {
             auth.dispose();
             dispose();
+            for (const restore of restoreGlobals.splice(0)) restore();
         },
     };
 }
@@ -209,7 +220,6 @@ test("SSR identity is available before mounting and never implies paid access", 
                 userId: user.id,
                 name: user.name,
                 email: user.email,
-                expiresAtMs: Date.now() + 60_000,
             },
         },
     });
@@ -240,7 +250,6 @@ test("a fresh SSR account connects once without repeating session reads", async 
                 userId: user.id,
                 name: user.name,
                 email: user.email,
-                expiresAtMs: Date.now() + 60_000,
             },
         },
     });
@@ -880,4 +889,101 @@ test("disposed stores do not restore previews or start another session check", a
     await auth.handleSessionChange();
     assert.equal(cacheReads, 0);
     assert.equal(tokenCalls, 0);
+});
+
+test("isRefreshing tracks in-flight checks and handleSessionChange(null) clears tokens and supersedes refreshes", async () => {
+    const { auth, dispose } = setup();
+    try {
+        await authenticate(auth);
+        const firstRefresh = deferred<SessionResult>();
+        readSession = () => firstRefresh.promise;
+        const pendingRefresh = auth.refreshSession();
+        assert.equal(auth.isRefreshing(), true);
+
+        const clearsBefore = tokenClears;
+        const secondRefresh = deferred<SessionResult>();
+        readSession = () => secondRefresh.promise;
+        const signedOutCheck = auth.handleSessionChange(null);
+        flush();
+        assert.equal(auth.state.status, "signed_out");
+        assert.equal(auth.state.userId, null);
+        assert.ok(tokenClears > clearsBefore);
+
+        firstRefresh.resolve({ data: { user } });
+        await pendingRefresh;
+        flush();
+        assert.equal(auth.state.status, "signed_out");
+        assert.equal(auth.isRefreshing(), true);
+
+        secondRefresh.resolve({ data: null });
+        await signedOutCheck;
+        flush();
+        assert.equal(auth.state.status, "signed_out");
+        assert.equal(auth.isRefreshing(), false);
+    } finally {
+        dispose();
+    }
+});
+
+test("initialize aborts on concurrent handleSessionChange and reconciles mismatched SSR users", async () => {
+    const migration = deferred<boolean>();
+    const { auth, dispose } = setup();
+    try {
+        runtime.migrateLegacySession = () => migration.promise;
+        const init = auth.initialize();
+        assert.equal(auth.isRefreshing(), true);
+        const switched = auth.handleSessionChange();
+        migration.resolve(false);
+        await Promise.all([init, switched]);
+        flush();
+        assert.equal(auth.state.status, "authenticated");
+        assert.equal(auth.state.userId, user.id);
+        assert.equal(auth.isRefreshing(), false);
+    } finally {
+        dispose();
+    }
+
+    const ssr = setup({
+        initialAuth: {
+            status: "authenticated",
+            account: {
+                userId: "stale-user",
+                email: "stale@example.com",
+                name: "Stale",
+            },
+        },
+    });
+    try {
+        const clearsBefore = tokenClears;
+        await ssr.auth.initialize();
+        flush();
+        assert.ok(tokenClears > clearsBefore);
+        assert.equal(ssr.auth.state.status, "authenticated");
+        assert.equal(ssr.auth.state.userId, user.id);
+    } finally {
+        ssr.dispose();
+    }
+});
+
+test("refreshPlan ignores a 409 body that resolves after sign-out", async (context) => {
+    const { auth, dispose } = setup();
+    try {
+        await authenticate(auth);
+        const body = deferred<{ error: string }>();
+        context.mock.method(globalThis, "fetch", async () => ({
+            status: 409,
+            ok: false,
+            json: () => body.promise,
+        }));
+        const refreshing = auth.refreshPlan();
+        await nextTick();
+        const signingOut = auth.signOut();
+        body.resolve({ error: "user_deletion_in_progress" });
+        await Promise.all([refreshing, signingOut]);
+        flush();
+        assert.equal(auth.state.planRefreshError, null);
+        assert.equal(auth.state.isRefreshingPlan, false);
+    } finally {
+        dispose();
+    }
 });

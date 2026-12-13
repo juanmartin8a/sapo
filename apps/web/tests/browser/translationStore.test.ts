@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createMemo, createRoot, createStore, flush } from "solid-js";
+import { createMemo, createRoot, createSignal, createStore, flush } from "solid-js";
 import { runTranslationStream } from "@sapo/client-core/translation-stream";
-import { createTestServer } from "../helpers/vite.ts";
+import { mockGlobals } from "../helpers/globals.ts";
+import { createTestServer, srcAlias } from "../helpers/vite.ts";
 
 const runtime = {
     createMemo,
+    createSignal,
     createStore,
     runTranslationStream: (async () => ({ type: "stopped" })) as typeof runTranslationStream,
-    getSession: async () => ({ data: { user: { id: "account" } } }),
+    getSession: async (): Promise<{ data?: { user: { id: string } } | null; error?: unknown }> => ({
+        data: { user: { id: "account" } },
+    }),
+    getConvexAccessToken: async () => "verified-token",
 };
-Object.assign(globalThis, { __sapoTranslationTest: runtime });
+mockGlobals(after, { __sapoTranslationTest: runtime });
 const server = await createTestServer({
     ssr: { noExternal: ["solid-js"] },
     define: { "import.meta.env.VITE_CONVEX_SITE_URL": JSON.stringify("https://test.convex.site") },
-    resolve: { alias: { "@": new URL("../../src", import.meta.url).pathname } },
+    resolve: { alias: { "@": srcAlias } },
     plugins: [
         {
             name: "translation-test-services",
@@ -26,12 +31,13 @@ const server = await createTestServer({
             },
             load(id) {
                 if (id === "\0solid-js")
-                    return "export const { createMemo, createStore } = globalThis.__sapoTranslationTest;";
+                    return "export const { createMemo, createSignal, createStore } = globalThis.__sapoTranslationTest;";
                 if (id === "\0@sapo/client-core/translation-stream")
                     return "export const runTranslationStream = (...args) => globalThis.__sapoTranslationTest.runTranslationStream(...args);";
                 if (id === "\0auth-client")
                     return `export const getAuthClient = () => ({ getSession: () => globalThis.__sapoTranslationTest.getSession() });
-                            export const getConvexAccessToken = async () => "verified-token";`;
+                            export const getConvexAccessToken = () => globalThis.__sapoTranslationTest.getConvexAccessToken();
+                            export const isSessionRejectedError = (error) => Boolean(error && typeof error === "object" && (("status" in error && (error.status === 401 || error.status === 403)) || ("code" in error && error.code === "ACCOUNT_CHANGED")));`;
             },
         },
     ],
@@ -300,4 +306,94 @@ test("online respelling still requires sign-in and uses the online stream", asyn
     assert.equal(onlineCalls, 1);
     assert.equal(translation.state.status, "completed");
     assert.equal(translation.state.displayText, "Jelou");
+});
+
+test("401 token errors report session expiration instead of a connection error", async (context) => {
+    context.mock.method(runtime, "runTranslationStream", runTranslationStream);
+    context.mock.method(runtime, "getConvexAccessToken", async () => {
+        throw Object.assign(new Error("Please sign in to continue."), { status: 401 });
+    });
+    const translation = store();
+    translation.setInput("Hello");
+    flush();
+    await translation.sendMessage("account");
+    flush();
+    assert.equal(translation.state.status, "error");
+    assert.equal(translation.state.error, "Your session has expired. Please sign in again.");
+});
+
+test("unexpected cancelled or inactive stream results do not complete silently", async () => {
+    for (const outcome of ["cancelled", "inactive"] as const) {
+        const translation = store();
+        runtime.runTranslationStream = async () => ({ type: outcome });
+        translation.setInput("Hello");
+        flush();
+        await translation.sendMessage("account");
+        flush();
+        assert.equal(translation.state.status, "error");
+        assert.equal(translation.state.error, "The response was interrupted. Please try again.");
+    }
+});
+
+test("transient 503 session check errors report a connection error instead of session expiration", async (context) => {
+    context.mock.method(runtime, "runTranslationStream", runTranslationStream);
+    context.mock.method(runtime, "getSession", async () => ({
+        data: null,
+        error: { status: 503, message: "Service unavailable" },
+    }));
+    const translation = store();
+    translation.setInput("Hello");
+    flush();
+    await translation.sendMessage("account");
+    flush();
+    assert.equal(translation.state.status, "error");
+    assert.equal(translation.state.error, "Couldn’t connect. Check your connection and try again.");
+});
+
+test("isRepeat updates reactively and characterCount handles Unicode code points accurately", async () => {
+    const [model, setModel] = createSignal("model-a");
+    let repeated!: () => boolean;
+    const translation = createRoot((dispose) => {
+        after(dispose);
+        const instance = createTranslationStore({
+            enabled: () => true,
+            identity: model,
+            transform: async (_request, _signal, onToken) => {
+                onToken({ type: "translate", value: "Hola" });
+            },
+        });
+        repeated = createMemo(() => instance.isRepeat());
+        return instance;
+    });
+
+    for (const [sample, expected] of [
+        ["", 0],
+        ["🐸🎵𐐷", 3],
+        ["🇲🇽", 2],
+        ["👩‍💻", 3],
+        ["\uD800", 1],
+    ] as const) {
+        translation.setInput(sample);
+        flush();
+        assert.equal(translation.characterCount(), expected);
+    }
+
+    translation.setInput("Hello");
+    flush();
+    assert.equal(repeated(), false);
+    await translation.sendMessage();
+    flush();
+    assert.equal(repeated(), true);
+
+    setModel("model-b");
+    flush();
+    assert.equal(repeated(), false);
+
+    setModel("model-a");
+    flush();
+    assert.equal(repeated(), true);
+
+    translation.clear();
+    flush();
+    assert.equal(repeated(), false);
 });
