@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
+import { nextTick } from "../../tests/helpers/async.ts";
+import { mockGlobals } from "../../tests/helpers/globals.ts";
 import { createFrogTransitions, waitForFrogImages } from "./frogTransition.ts";
 
 function frogImage(decode: () => Promise<void>, visible = true) {
@@ -8,13 +9,7 @@ function frogImage(decode: () => Promise<void>, visible = true) {
 }
 
 function mockFrogImages(t: TestContext, ...images: ReturnType<typeof frogImage>[]) {
-    Object.defineProperty(globalThis, "document", {
-        configurable: true,
-        value: { querySelectorAll: () => images },
-    });
-    t.after(() => {
-        Reflect.deleteProperty(globalThis, "document");
-    });
+    mockGlobals(t.after.bind(t), { document: { querySelectorAll: () => images } });
 }
 
 test("only the displayed frog theme is decoded before the intro", async (t) => {
@@ -56,7 +51,7 @@ test("mouth animation waits until navigation finishes", async () => {
     const waiting = waitForFrogTransition().then(() => {
         ready = true;
     });
-    await setImmediate();
+    await nextTick();
     assert.equal(ready, false);
     finish();
     await waiting;
@@ -72,7 +67,7 @@ test("an interrupted transition cannot release animation during the next navigat
     });
     const finishSecond = beginFrogTransition();
     finishFirst();
-    await setImmediate();
+    await nextTick();
     assert.equal(ready, false);
     finishSecond();
     await waiting;
@@ -82,4 +77,37 @@ test("an interrupted transition cannot release animation during the next navigat
 test("animation can start immediately when no transition is pending", async () => {
     const { wait: waitForFrogTransition } = createFrogTransitions();
     await waitForFrogTransition();
+});
+
+test("a synchronous startViewTransition error cleans up and does not deadlock wait()", async (t) => {
+    const removed: string[] = [];
+    const added: string[] = [];
+    mockGlobals(t.after.bind(t), {
+        document: {
+            documentElement: {
+                classList: {
+                    add: (name: string) => added.push(name),
+                    remove: (name: string) => removed.push(name),
+                },
+            },
+            startViewTransition: () => {
+                throw new Error("Unsupported state");
+            },
+        },
+        window: { matchMedia: () => ({ matches: false }) },
+    });
+
+    const transitions = createFrogTransitions();
+    let updated = false;
+    await transitions.run(
+        async () => {
+            updated = true;
+        },
+        "/about/",
+        "/support/",
+    );
+    await transitions.wait();
+    assert.equal(updated, true);
+    assert.deepEqual(added, ["sapo-frog-view-transitioning"]);
+    assert.ok(removed.includes("sapo-frog-view-transitioning"));
 });

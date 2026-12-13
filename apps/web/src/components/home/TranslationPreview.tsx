@@ -20,7 +20,7 @@ export default function TranslationPreview(props: { text: string }) {
     });
 
     return (
-        <div class={`translation-preview ${collapsed() ? "is-collapsed" : ""}`}>
+        <div class={["translation-preview", { "is-collapsed": collapsed() }]}>
             <div class="translation-preview-body" role="region" aria-label="Translation">
                 <p
                     class="translation-preview-text translation-preview-measure"
@@ -39,6 +39,7 @@ export default function TranslationPreview(props: { text: string }) {
             <Show when={canCollapse()}>
                 <div class="translation-preview-control">
                     <button
+                        type="button"
                         class="translation-collapse-button"
                         aria-expanded={expanded() ? "true" : "false"}
                         aria-controls={textId}

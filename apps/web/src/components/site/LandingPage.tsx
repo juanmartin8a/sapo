@@ -2,6 +2,7 @@ import { Link } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import Frog from "./Frog";
 import { createFrogAnimation } from "@/lib/createFrogAnimation";
+
 const lines = [
     [
         { text: "Sound", index: 0 },
@@ -13,12 +14,13 @@ const lines = [
         { text: "Orchestration", index: 4 },
     ],
 ];
+
 export default function LandingPage() {
     const animation = createFrogAnimation(() => [220, 420, 180, 320, 440]);
     return (
         <div class="landing-page">
-            <section class="hero" aria-labelledby="project-name">
-                <div class="hero-copy">
+            <section aria-labelledby="project-name">
+                <div>
                     <div class="project-identity">
                         <Frog animation={animation} />
                         <h1
@@ -32,7 +34,13 @@ export default function LandingPage() {
                                         <For each={line}>
                                             {(word) => (
                                                 <span
-                                                    class={`name-word ${animation.revealed() < word.index ? "unspoken" : ""}`}
+                                                    class={[
+                                                        "name-word",
+                                                        {
+                                                            unspoken:
+                                                                animation.revealed() < word.index,
+                                                        },
+                                                    ]}
                                                 >
                                                     {word.text}
                                                 </span>
@@ -100,7 +108,7 @@ export default function LandingPage() {
                             class="resource-link"
                             href="https://apps.apple.com/us/app/s-a-p-o-transl-ate-iterate/id6752793342"
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                         >
                             <span class="link-label">{" View on the App Store "}</span>
                             <span aria-hidden="true">{"↗"}</span>

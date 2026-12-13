@@ -8,8 +8,6 @@ import {
 import { SUBSCRIPTION_QUOTA_ERROR_CODES, SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
 import type { SubscriptionUsageOperation as TransformationOperation } from "@sapo/backend/constants/subscriptions";
 
-export { SUBSCRIPTION_REQUIRED_MESSAGE };
-
 const STREAM_RESPONSE_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_TIMEOUT_MS = 25_000;
 const STREAM_TOTAL_TIMEOUT_MS = 135_000;
@@ -591,7 +589,12 @@ export async function runTranslationStream(
             error: new Error("Stream ended before its completion marker"),
         };
     } catch (error) {
-        if ((error as Error).name === ABORT_ERROR_NAME) {
+        if (
+            typeof error === "object" &&
+            error !== null &&
+            "name" in error &&
+            (error as { name?: unknown }).name === ABORT_ERROR_NAME
+        ) {
             return streamTimeoutReason === null
                 ? { type: "cancelled" }
                 : { type: "timeout", reason: streamTimeoutReason };

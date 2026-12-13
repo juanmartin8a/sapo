@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import { createRoot, createSignal, flush } from "solid-js";
+import { deferred, settle as settleTick } from "../helpers/async.ts";
 import { createPronunciationStore } from "../../src/stores/pronunciationStore.ts";
 import type { Pronunciation } from "../../src/lib/pronunciations.ts";
 
@@ -13,11 +13,7 @@ const row = (id: string): Pronunciation => ({
     ipa: "/test/",
     respelling: "test",
 });
-const settle = async () => {
-    flush();
-    await setImmediate();
-    flush();
-};
+const settle = () => settleTick(flush);
 
 test("browser pagination follows cursors, preserves row offsets, and can go back", async (context) => {
     const requests: URL[] = [];
@@ -132,6 +128,63 @@ test("a failed page can be retried without losing the requested cursor", async (
         assert.equal(browser.state.pageIndex, 1);
         assert.equal(browser.state.rowOffset, 25);
         assert.deepEqual(cursors, ["next-page", "next-page"]);
+    } finally {
+        dispose();
+    }
+});
+
+test("re-emitting an identical language pair preserves pagination, while changing pairs resets isDone and disposal aborts in-flight fetches", async (context) => {
+    let pronunciationFetches = 0;
+    let pendingSignal: AbortSignal | undefined;
+    const pendingFetch = deferred<Response>();
+    context.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+        const url = new URL(input, "https://sapo.example");
+        if (url.pathname === "/api/languages") return Response.json([]);
+        pronunciationFetches++;
+        if (url.searchParams.get("source") === "fr") {
+            pendingSignal = init?.signal ?? undefined;
+            return pendingFetch.promise;
+        }
+        return Response.json(
+            url.searchParams.has("cursor")
+                ? { page: [row("page-2")], nextCursor: null }
+                : { page: [row("page-1")], nextCursor: "cursor-1" },
+        );
+    });
+    let dispose!: () => void;
+    const [pair, setPair] = createSignal({ source: "en", target: "es" });
+    const browser = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createPronunciationStore(pair);
+    });
+    try {
+        await settle();
+        assert.equal(browser.state.isDone, false);
+        await browser.loadPage(1);
+        await settle();
+        assert.equal(browser.state.pageIndex, 1);
+        const fetchesBefore = pronunciationFetches;
+
+        // Fresh object with identical source/target must not reset pagination or refetch.
+        setPair({ source: "en", target: "es" });
+        await settle();
+        assert.equal(pronunciationFetches, fetchesBefore);
+        assert.equal(browser.state.pageIndex, 1);
+        assert.equal(browser.state.rows[0].id, "page-2");
+
+        // Changing pairs resets isDone immediately, and unmount aborts in-flight requests.
+        await browser.loadPage(0);
+        await settle();
+        assert.equal(browser.state.isDone, false);
+        setPair({ source: "fr", target: "en" });
+        flush();
+        assert.equal(browser.state.isDone, true);
+        await settle();
+        dispose();
+        assert.equal(pendingSignal?.aborted, true);
+        pendingFetch.resolve(Response.json({ page: [row("after-dispose")], nextCursor: null }));
+        await settle();
+        assert.equal(browser.state.rows.length, 0);
     } finally {
         dispose();
     }

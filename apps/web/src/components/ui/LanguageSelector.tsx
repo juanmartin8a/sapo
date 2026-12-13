@@ -4,6 +4,7 @@ import Icon from "./Icon";
 import { useAppState } from "@/providers/AppProvider";
 
 export default function LanguageSelector(props: {
+    id?: string;
     label: string;
     caption?: string;
     value: string;
@@ -30,10 +31,15 @@ export default function LanguageSelector(props: {
                     </span>
                 </Show>
                 <button
+                    id={props.id}
+                    type="button"
                     ref={(element) => {
                         trigger = element;
                     }}
-                    class={`language-button ${props.caption ? "language-button-captioned" : ""}`}
+                    class={[
+                        "language-button",
+                        { "language-button-captioned": Boolean(props.caption) },
+                    ]}
                     aria-label={`${props.label}: ${props.value}`}
                     aria-haspopup="dialog"
                     aria-expanded={open() ? "true" : "false"}
@@ -67,6 +73,7 @@ export default function LanguageSelector(props: {
                         <For each={filtered()}>
                             {(language) => (
                                 <button
+                                    type="button"
                                     class="language-option"
                                     aria-pressed={props.value === language ? "true" : "false"}
                                     onClick={() => props.onChange(language)}

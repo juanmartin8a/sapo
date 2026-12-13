@@ -24,6 +24,7 @@ export async function databaseResponse(query: () => Promise<unknown>, maxAge: nu
                 status: invalid ? 400 : 503,
                 headers: {
                     "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff",
                     ...(overloaded ? { "Retry-After": "1" } : {}),
                 },
             },

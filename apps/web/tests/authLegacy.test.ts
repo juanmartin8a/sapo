@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mockGlobals } from "./helpers/globals.ts";
 import {
     clearLegacyAuth,
     migrateLegacySession,
@@ -35,7 +36,7 @@ function storage() {
 
 test("legacy profile data is display-only and credentials migrate once", async (context) => {
     const legacy = storage();
-    Object.assign(globalThis, { localStorage: legacy });
+    mockGlobals(context.after.bind(context), { localStorage: legacy });
     assert.equal(readLegacyAccountPreview()?.name, "Alice");
     let calls = 0;
     context.mock.method(globalThis, "fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -57,7 +58,7 @@ test("legacy profile data is display-only and credentials migrate once", async (
 
 test("temporary migration failures keep credentials for a later retry", async (context) => {
     const legacy = storage();
-    Object.assign(globalThis, { localStorage: legacy });
+    mockGlobals(context.after.bind(context), { localStorage: legacy });
     context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
     await assert.rejects(migrateLegacySession());
     assert.ok(legacy.values.has("better-auth_cookie"));
@@ -65,7 +66,7 @@ test("temporary migration failures keep credentials for a later retry", async (c
 
 test("expired or unavailable legacy storage never blocks cookie authentication", async (context) => {
     const legacy = storage();
-    Object.assign(globalThis, { localStorage: legacy });
+    mockGlobals(context.after.bind(context), { localStorage: legacy });
     legacy.values.set(
         "better-auth_cookie",
         JSON.stringify({
@@ -77,6 +78,11 @@ test("expired or unavailable legacy storage never blocks cookie authentication",
     );
     assert.equal(await migrateLegacySession(), false);
     assert.equal(readLegacyAccountPreview(), null);
+    for (const invalid of ["null", "[]"]) {
+        legacy.values.set("better-auth_cookie", invalid);
+        assert.equal(await migrateLegacySession(), false);
+        assert.equal(readLegacyAccountPreview(), null);
+    }
     context.mock.method(legacy, "getItem", () => {
         throw new Error("Unavailable");
     });

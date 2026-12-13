@@ -5,7 +5,6 @@ export type AuthBootstrap = {
         userId: string;
         name: string | null;
         email: string;
-        expiresAtMs: number;
     } | null;
 };
 

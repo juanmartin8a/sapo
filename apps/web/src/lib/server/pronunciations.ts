@@ -86,15 +86,15 @@ export async function listPronunciations(
         // CROSS JOIN fixes that loop order; only each entry's variants need a small sort.
         // Include the boundary entry so pages can split its pronunciation variants.
         sql: `SELECT r.id, e.id AS entry_id, e.orthographic_form, p.transcription AS ipa, r.respelling
-			FROM entries AS e INDEXED BY entries_by_language_and_orth
-			CROSS JOIN pronunciation_respellings AS r INDEXED BY pronunciation_respellings_by_entry
-			JOIN phonetic_transcriptions AS p ON p.id = r.phonetic_transcription_id AND p.entry_id = e.id
-			WHERE e.language_id = (SELECT id FROM languages WHERE language_code = ?)
-				AND r.entry_id = e.id AND r.source_language_id = e.language_id
-				AND r.target_language_id = (SELECT id FROM languages WHERE language_code = ?)
-				${position ? "AND (e.orthographic_form, e.id) >= (?, ?) AND (e.orthographic_form != ? OR e.id != ? OR r.id > ?)" : ""}
-			ORDER BY e.orthographic_form, e.id, r.id
-			LIMIT ?`,
+            FROM entries AS e INDEXED BY entries_by_language_and_orth
+            CROSS JOIN pronunciation_respellings AS r INDEXED BY pronunciation_respellings_by_entry
+            JOIN phonetic_transcriptions AS p ON p.id = r.phonetic_transcription_id AND p.entry_id = e.id
+            WHERE e.language_id = (SELECT id FROM languages WHERE language_code = ?)
+                AND r.entry_id = e.id AND r.source_language_id = e.language_id
+                AND r.target_language_id = (SELECT id FROM languages WHERE language_code = ?)
+                ${position ? "AND (e.orthographic_form, e.id) >= (?, ?) AND (e.orthographic_form != ? OR e.id != ? OR r.id > ?)" : ""}
+            ORDER BY e.orthographic_form, e.id, r.id
+            LIMIT ?`,
         args,
     });
     const visible = rows.slice(0, PAGE_SIZE);

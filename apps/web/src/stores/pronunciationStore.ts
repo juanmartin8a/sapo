@@ -19,6 +19,7 @@ export function createPronunciationStore(pair: () => { source: string; target: s
     let offsets = [0];
     let requestedPage = 0;
     let requestId = 0;
+    let disposed = false;
     let languagesRequest: AbortController | undefined;
     let resultsRequest: AbortController | undefined;
 
@@ -31,13 +32,13 @@ export function createPronunciationStore(pair: () => { source: string; target: s
         });
         try {
             const languages = await fetchData<Language[]>("/api/languages", controller.signal);
-            if (!state.mounted || controller.signal.aborted) return;
+            if (disposed || !state.mounted || controller.signal.aborted) return;
             setState((draft) => {
                 draft.languages = languages;
                 draft.languagesStatus = "ready";
             });
         } catch {
-            if (!state.mounted || controller.signal.aborted) return;
+            if (disposed || !state.mounted || controller.signal.aborted) return;
             setState((draft) => {
                 draft.languagesStatus = "error";
             });
@@ -47,7 +48,7 @@ export function createPronunciationStore(pair: () => { source: string; target: s
     async function loadPage(index: number) {
         const { source, target } = pair();
         const cursor = cursors[index];
-        if (!state.mounted || !source || !target || cursor === undefined) return;
+        if (disposed || !state.mounted || !source || !target || cursor === undefined) return;
         resultsRequest?.abort();
         const controller = new AbortController();
         resultsRequest = controller;
@@ -63,7 +64,7 @@ export function createPronunciationStore(pair: () => { source: string; target: s
                 `/api/pronunciations?${params}`,
                 controller.signal,
             );
-            if (!state.mounted || id !== requestId || controller.signal.aborted) return;
+            if (disposed || !state.mounted || id !== requestId || controller.signal.aborted) return;
             const offset = offsets[index];
             cursors = cursors.slice(0, index + 1);
             offsets = offsets.slice(0, index + 1);
@@ -79,7 +80,7 @@ export function createPronunciationStore(pair: () => { source: string; target: s
                 draft.resultsStatus = "ready";
             });
         } catch {
-            if (!state.mounted || id !== requestId || controller.signal.aborted) return;
+            if (disposed || !state.mounted || id !== requestId || controller.signal.aborted) return;
             setState((draft) => {
                 draft.resultsStatus = "error";
             });
@@ -87,11 +88,13 @@ export function createPronunciationStore(pair: () => { source: string; target: s
     }
 
     onSettled(() => {
+        disposed = false;
         setState((draft) => {
             draft.mounted = true;
         });
         void loadLanguages();
         return () => {
+            disposed = true;
             requestId++;
             languagesRequest?.abort();
             resultsRequest?.abort();
@@ -100,8 +103,10 @@ export function createPronunciationStore(pair: () => { source: string; target: s
 
     createEffect(
         () => ({ mounted: state.mounted, ...pair() }),
-        ({ mounted, source, target }) => {
+        ({ mounted, source, target }, previous) => {
             if (!mounted) return;
+            if (previous?.mounted && previous.source === source && previous.target === target)
+                return;
             requestId++;
             resultsRequest?.abort();
             cursors = [null];
@@ -111,6 +116,7 @@ export function createPronunciationStore(pair: () => { source: string; target: s
                 draft.pageIndex = 0;
                 draft.rowOffset = 0;
                 draft.rows = [];
+                draft.isDone = true;
                 draft.resultsStatus = "idle";
             });
             if (source && target) untrack(() => void loadPage(0));

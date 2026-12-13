@@ -10,8 +10,12 @@ export default function DeleteAccountScreen() {
     const [pending, setPending] = createSignal(false);
     const [confirmed, setConfirmed] = createSignal(false);
     const [token, setToken] = createSignal<string | null>(null);
+    let disposed = false;
     onSettled(() => {
         setToken(new URLSearchParams(window.location.search).get("token"));
+        return () => {
+            disposed = true;
+        };
     });
     async function confirm() {
         const value = token();
@@ -23,13 +27,15 @@ export default function DeleteAccountScreen() {
                 throw new Error("This link could not be verified. Request a new one in Settings.");
             translation.clear();
             await auth.refreshSession();
+            if (disposed) return;
             setConfirmed(true);
             setStatus("Your SAPO account has been deleted.");
-            window.history.replaceState(window.history.state, "", `${deleteAccountPath(basePath)}`);
+            window.history.replaceState(window.history.state, "", deleteAccountPath(basePath));
         } catch (error) {
-            setStatus(error instanceof Error ? error.message : "Couldn’t delete the account.");
+            if (!disposed)
+                setStatus(error instanceof Error ? error.message : "Couldn’t delete the account.");
         } finally {
-            setPending(false);
+            if (!disposed) setPending(false);
         }
     }
     return (
@@ -43,6 +49,7 @@ export default function DeleteAccountScreen() {
                         Store subscriptions must be cancelled separately.
                     </p>
                     <button
+                        type="button"
                         class="button-danger"
                         disabled={pending()}
                         onClick={() => void confirm()}

@@ -104,8 +104,6 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 88px;
-        padding: env(safe-area-inset-top) 32px 0;
         flex: 0 0 auto;
     }
     .app-header > .wordmark {
@@ -117,7 +115,6 @@
     .header-right {
         display: flex;
         align-items: center;
-        gap: 18px;
     }
     .connection-banner {
         display: flex;
@@ -172,7 +169,6 @@
         color: white;
     }
     .sidebar-field {
-        margin-top: 24px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -260,14 +256,10 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        font-size: 13px;
         text-decoration: none;
         padding: 14px 0;
         text-align: left;
         width: 100%;
-    }
-    .sidebar-link > .icon:last-child:not(:first-child) {
-        margin-left: auto;
     }
     .sidebar-link:hover {
         opacity: 0.65;
@@ -275,18 +267,14 @@
     .sidebar-account {
         display: flex;
         align-items: center;
-        gap: 11px;
         margin-top: 13px;
-        padding-top: 22px;
-        border-top: 1px solid var(--line);
         text-decoration: none;
-        font-size: 13px;
     }
     .workspace {
         display: flex;
         flex-direction: column;
         flex: none;
-        height: clamp(380px, 60dvh, 600px);
+        height: auto;
         min-width: 0;
         min-height: 0;
         padding: 12px 56px 0;
@@ -299,9 +287,7 @@
         justify-content: space-between;
         align-items: center;
         gap: 20px;
-        margin-bottom: 0;
         flex: 0 0 auto;
-        padding: 0 0 12px;
     }
     .workspace-header h1 {
         font-size: 13px;
@@ -686,10 +672,6 @@
     .dialog.delete-account-dialog {
         inset: 0;
         margin: auto;
-        width: min(420px, calc(100vw - 40px));
-        max-height: min(660px, 85dvh);
-        border-radius: 14px;
-        padding: 0;
     }
     .dialog-content {
         display: flex;
@@ -941,7 +923,6 @@
         flex: 1 0 auto;
     }
     .options-panel .translate-button {
-        margin-left: auto;
         order: 1;
     }
     .options-panel {
@@ -996,10 +977,6 @@
         gap: 16px;
         min-width: 0;
     }
-    .options-panel .sidebar-field > label,
-    .options-panel .sidebar-field:not(.sidebar-field-captioned) .language-button {
-        font-size: 13px;
-    }
     &.translator-pwa {
         --settings-control-font-size: 16px;
         --pwa-frog-width: min(28vw, 144px);
@@ -1018,7 +995,6 @@
             padding: env(safe-area-inset-top)
                 calc(var(--pwa-right-gutter) - var(--pwa-control-padding)) 0
                 calc(var(--pwa-left-gutter) - var(--pwa-control-padding));
-            border-bottom: 0;
         }
         .app-header .sidebar-button {
             width: 52px;
@@ -1033,16 +1009,11 @@
             padding: var(--pwa-control-padding);
             justify-content: flex-end;
         }
-        .header-left,
-        .header-right {
-            gap: 0;
-        }
         .app-body {
             flex-direction: row;
         }
         .workspace {
             flex: 1;
-            height: auto;
             padding: 0;
             max-width: none;
         }
@@ -1272,8 +1243,6 @@
             font-size: 15px;
         }
         .sidebar-account {
-            border-top: 0;
-            padding-top: 0;
             font-size: 14px;
             font-weight: 600;
             gap: 12px;
@@ -1282,13 +1251,6 @@
             font-size: 12px;
             font-weight: 400;
             color: #888;
-        }
-        .sidebar-account.account-signin {
-            gap: 12px;
-        }
-        .sidebar-dialog .sidebar-layout {
-            margin: 0;
-            padding: 0;
         }
         .sidebar-dialog .sidebar-field {
             margin-top: 0;
@@ -1308,10 +1270,7 @@
             padding: max(20px, env(safe-area-inset-top)) 24px max(30px, env(safe-area-inset-bottom));
         }
         .account-card {
-            max-width: 580px;
-            border: 0;
             padding: 0;
-            border-radius: 0;
         }
         .back-link {
             margin-bottom: 32px;
@@ -1471,9 +1430,6 @@
     &.translator-web {
         font-family: inherit;
 
-        .workspace {
-            height: auto;
-        }
         .footer-message {
             min-height: 20px;
             overflow-wrap: anywhere;
@@ -1599,12 +1555,6 @@
                 min-width: 0;
                 gap: 12px 24px;
             }
-            .options-panel .translate-button {
-                margin: 0 0 0 auto;
-            }
-            .workspace {
-                height: auto;
-            }
             .translation-workspace {
                 grid-template-columns: minmax(0, 1fr);
             }
@@ -1690,7 +1640,6 @@
         border-radius: 15px;
         height: min(660px, 85dvh);
         margin: auto;
-        width: min(420px, calc(100vw - 40px));
     }
     .language-dialog .dialog-content {
         height: 100%;
@@ -1757,9 +1706,6 @@
         width: 14px;
         height: 14px;
     }
-    .dialog-popover::backdrop {
-        background: transparent;
-    }
 
     .sidebar-field .language-button > span:first-child {
         min-width: 0;
@@ -1767,56 +1713,29 @@
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-}
-.translator .site-header {
-    width: 100%;
-    max-width: 1120px;
-    margin-inline: auto;
-    padding-inline: 56px;
-    flex: 0 0 auto;
-}
-.translator .site-footer {
-    width: 100%;
-    max-width: 1120px;
-    margin-inline: auto;
-    padding-inline: 56px;
-    flex: 0 0 auto;
-}
-@media (max-width: 900px) {
-    .translator .site-header,
-    .translator .site-footer {
-        padding-inline: 36px;
+    .site-header,
+    .site-footer {
+        width: 100%;
+        max-width: 1120px;
+        margin-inline: auto;
+        padding-inline: 56px;
+        flex: 0 0 auto;
     }
-}
-@media (max-width: 640px) {
-    .translator .site-header,
-    .translator .site-footer {
-        padding-inline: 24px;
+    @media (max-width: 900px) {
+        .site-header,
+        .site-footer {
+            padding-inline: 36px;
+        }
     }
-    .translator .site-footer {
-        padding-bottom: max(24px, env(safe-area-inset-bottom));
+    @media (max-width: 640px) {
+        .site-header,
+        .site-footer {
+            padding-inline: 24px;
+        }
+        .site-footer {
+            padding-bottom: max(24px, env(safe-area-inset-bottom));
+        }
     }
-}
-@keyframes blink {
-    to {
-        visibility: hidden;
-    }
-}
-@keyframes respell-option-fade-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
-@keyframes breathe {
-    50% {
-        opacity: 0.45;
-    }
-}
-
-.translator {
     .local-model-controls {
         display: flex;
         flex-direction: column;
@@ -1963,9 +1882,6 @@
         margin-left: auto;
         order: 1;
     }
-    .options-panel .model-dropdown + .translate-button {
-        margin-left: 0;
-    }
     .model-dropdown-trigger {
         display: inline-flex;
         align-items: center;
@@ -2062,5 +1978,23 @@
         &.translator-web .operation-mode-row .mode-switch button {
             padding-inline: 12px;
         }
+    }
+}
+@keyframes blink {
+    to {
+        visibility: hidden;
+    }
+}
+@keyframes respell-option-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@keyframes breathe {
+    50% {
+        opacity: 0.45;
     }
 }

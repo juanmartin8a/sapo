@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { runInNewContext } from "node:vm";
+import { mockGlobals as mockGlobalDescriptors } from "./helpers/globals.ts";
 import {
     parseSiteTheme,
     SITE_THEME_INIT_SCRIPT,
@@ -10,14 +11,7 @@ import {
 } from "../src/lib/site-theme.ts";
 
 function mockGlobals(t: TestContext, environment: object) {
-    for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(environment))) {
-        const original = Object.getOwnPropertyDescriptor(globalThis, key);
-        Object.defineProperty(globalThis, key, { ...descriptor, configurable: true });
-        t.after(() => {
-            if (original) Object.defineProperty(globalThis, key, original);
-            else Reflect.deleteProperty(globalThis, key);
-        });
-    }
+    mockGlobalDescriptors(t.after.bind(t), environment);
 }
 
 test("first-paint script restores the saved preference before hydration", () => {

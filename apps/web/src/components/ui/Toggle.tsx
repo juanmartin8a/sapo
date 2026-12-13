@@ -1,3 +1,5 @@
+import { Show } from "solid-js";
+
 export default function Toggle(props: {
     label: string;
     description?: string;
@@ -6,10 +8,12 @@ export default function Toggle(props: {
     class?: string;
 }) {
     return (
-        <label class={`toggle-row ${props.class ?? ""}`}>
+        <label class={["toggle-row", props.class]}>
             <span>
                 <span class="toggle-label">{props.label}</span>
-                {props.description && <span class="toggle-description">{props.description}</span>}
+                <Show when={props.description}>
+                    <span class="toggle-description">{props.description}</span>
+                </Show>
             </span>
             <input
                 type="checkbox"

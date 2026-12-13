@@ -1,7 +1,8 @@
 import PageHeading from "./PageHeading";
+
 export default function SupportPage() {
     return (
-        <div class="support-page">
+        <div>
             <section aria-label="Support">
                 <PageHeading title="Need a hand with SAPO?" />
                 <p class="page-intro">

@@ -1,4 +1,6 @@
-type AuthStorageChange = Pick<StorageEvent, "key" | "oldValue" | "newValue">;
+type AuthStorageChange = Pick<StorageEvent, "key" | "oldValue" | "newValue"> & {
+    storageArea?: Storage | null;
+};
 
 function sessionTokens(value: string | null): string {
     const cookies: unknown = JSON.parse(value ?? "{}");
@@ -16,6 +18,14 @@ function sessionTokens(value: string | null): string {
 // makes two tabs continually wake each other; only session identity changes
 // need a new authoritative account check. Stored values never grant access.
 export function isAuthSessionStorageChange(event: AuthStorageChange): boolean {
+    if (event.storageArea !== undefined) {
+        try {
+            if (typeof localStorage !== "undefined" && event.storageArea !== localStorage)
+                return false;
+        } catch {
+            return false;
+        }
+    }
     if (event.key === null) return true; // localStorage.clear() in another tab.
     if (event.key !== "better-auth_cookie" || event.oldValue === event.newValue) return false;
     try {

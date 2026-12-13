@@ -1,5 +1,6 @@
 import { onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { positionAnchoredPopover } from "@/lib/popover";
 import Icon from "./Icon";
 
 export default function Dialog(props: {
@@ -22,13 +23,7 @@ export default function Dialog(props: {
 
         const position = () => {
             if (!popup || !anchor) return;
-            const bounds = anchor.getBoundingClientRect();
-            const width = Math.min(360, window.innerWidth - 32);
-            const top = bounds.bottom + 8;
-            dialog.style.left = `${Math.max(16, Math.min(bounds.left, window.innerWidth - width - 16))}px`;
-            dialog.style.top = `${top}px`;
-            dialog.style.width = `${width}px`;
-            dialog.style.maxHeight = `${Math.max(0, window.innerHeight - top - 16)}px`;
+            positionAnchoredPopover(dialog, anchor, { maxWidth: 360 });
         };
         const present = () => {
             presenting = true;
@@ -98,8 +93,7 @@ export default function Dialog(props: {
             ref={(element) => {
                 dialog = element;
             }}
-            class={`dialog ${props.class ?? ""}`}
-            role="dialog"
+            class={["dialog", props.class]}
             aria-label={props.title}
             onCancel={(event) => {
                 event.preventDefault();

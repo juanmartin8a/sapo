@@ -96,6 +96,9 @@
     outline: 2px solid var(--site-focus);
     outline-offset: 4px;
 }
+.site-themed .site-header :is(a, button):focus-visible {
+    outline-color: var(--site-focus);
+}
 .site-themed ::selection {
     background: var(--site-selection);
     color: var(--site-selection-ink);
@@ -205,8 +208,19 @@
     .desktop-translation-collapse-button:hover {
         color: var(--ink);
     }
+    .skip-link {
+        color: var(--ink);
+        background: var(--site-surface);
+    }
+    .translate-button {
+        color: light-dark(#000, var(--ink));
+    }
     .translate-button:disabled {
         opacity: var(--site-disabled-action-opacity);
+    }
+    .local-model-actions .button-primary {
+        color: light-dark(#fff, var(--site-surface));
+        background: light-dark(#171717, var(--ink));
     }
     .translation-input:focus-visible {
         background: var(--site-focus-surface);
@@ -289,7 +303,7 @@
     .language-dialog .language-option:hover {
         background: var(--picker-raised);
     }
-    :where(a, button, input, textarea):focus-visible {
+    :where(a, button, input, textarea, .output-content):focus-visible {
         outline-color: var(--site-focus);
     }
     .language-dialog :focus-visible:not(.search-input),
@@ -297,7 +311,8 @@
         outline-color: var(--picker-ink);
     }
     .local-model-settings input:focus-visible,
-    :is(.local-model-settings, .model-dropdown-panel) select:is(:focus-visible, :open) {
+    :is(.local-model-settings, .model-dropdown-panel, .local-model-controls)
+        select:is(:focus-visible, :open) {
         outline: 2px solid var(--site-focus);
         outline-offset: 2px;
     }

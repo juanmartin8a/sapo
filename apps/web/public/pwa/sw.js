@@ -19,7 +19,10 @@ self.addEventListener("activate", (event) => {
     );
 });
 self.addEventListener("message", (event) => {
-    if (event.data === "SKIP_WAITING") self.skipWaiting();
+    if (event.data === "SKIP_WAITING") {
+        const result = self.skipWaiting();
+        if (typeof event.waitUntil === "function") event.waitUntil(result);
+    }
 });
 self.addEventListener("fetch", (event) => {
     const { request } = event;
@@ -28,12 +31,26 @@ self.addEventListener("fetch", (event) => {
         request.method !== "GET" ||
         url.origin !== self.location.origin ||
         !url.pathname.startsWith("/pwa/") ||
-        url.pathname.startsWith("/pwa/api/")
+        url.pathname.startsWith("/pwa/api/") ||
+        url.pathname.startsWith("/pwa/auth-callback")
     )
         return;
     if (request.mode === "navigate") {
-        event.respondWith(fetch(request).catch(() => caches.match("/pwa/offline.html")));
+        event.respondWith(
+            fetch(request).catch(async () => {
+                const cached = await caches.match("/pwa/offline.html", { cacheName: CACHE });
+                return (
+                    cached ||
+                    new Response("Offline", {
+                        status: 503,
+                        headers: { "Content-Type": "text/plain" },
+                    })
+                );
+            }),
+        );
     } else if (SHELL.includes(url.pathname)) {
-        event.respondWith(caches.match(request).then((cached) => cached || fetch(request)));
+        event.respondWith(
+            caches.match(request, { cacheName: CACHE }).then((cached) => cached || fetch(request)),
+        );
     }
 });

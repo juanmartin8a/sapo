@@ -33,22 +33,22 @@
         "better-auth": "1.7.30",
         "convex": "1.51.2",
         "jose": "^6.2.17",
-        "solid-js": "2.0.0-rc.21",
-        "tailwindcss": "^4.3.5"
+        "solid-js": "2.0.0-rc.21"
     },
     "devDependencies": {
-        "@types/node": "^24.19.2",
-        "vite": "8.3.8",
-        "nitro": "3.0.261103-rc",
-        "typescript": "6.0.3",
-        "tsx": "^4.23.15",
-        "@solidjs/vite-plugin": "3.0.0-next.57",
         "@eslint/js": "^10.0.1",
+        "@solidjs/vite-plugin": "3.0.0-next.57",
+        "@types/node": "^24.19.2",
         "eslint": "^10.14.0",
         "eslint-config-prettier": "^10.1.8",
         "globals": "^17.14.0",
+        "nitro": "3.0.261103-rc",
         "prettier": "^3.10.0",
-        "typescript-eslint": "^8.72.2"
+        "tailwindcss": "^4.3.5",
+        "tsx": "^4.23.15",
+        "typescript": "6.0.3",
+        "typescript-eslint": "^8.72.2",
+        "vite": "8.3.8"
     },
     "engines": {
         "node": "24.x"

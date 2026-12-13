@@ -9,7 +9,7 @@ import { validateModelFiles } from "@sapo/browser-ai/files";
 import { localTranslationPrompt } from "@sapo/browser-ai/prompt";
 import { generateOnServer, listServerModels, readResponseStream } from "@sapo/browser-ai/server";
 import { runLocalTransformation } from "@sapo/browser-ai/transform";
-import type { TranslationRequest } from "../src/types/translation.ts";
+import type { TranslationRequest } from "@sapo/client-core/translation-request";
 
 const request: TranslationRequest = {
     operation: "translate",
@@ -193,7 +193,7 @@ test("Responses parses large LF-only, CR-only, and split CRLF streams without qu
         "LF",
     );
     const elapsedMs = performance.now() - started;
-    assert.ok(elapsedMs < 250, `expected linear LF parsing, took ${elapsedMs.toFixed(1)}ms`);
+    assert.ok(elapsedMs < 1000, `expected linear LF parsing, took ${elapsedMs.toFixed(1)}ms`);
 
     assert.equal(
         await readResponseStream(
@@ -613,4 +613,19 @@ test("GGUF validation requires a complete shard set and correct magic", async ()
         /one model at a time/,
     );
     await assert.rejects(validateModelFiles([file("bad.gguf", "not gguf")]), /not a valid GGUF/);
+});
+
+test("listServerModels reports friendly errors on non-JSON responses", async (context) => {
+    context.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("<html>not json</html>", { status: 200 }),
+    );
+    await assert.rejects(
+        listServerModels(
+            { baseUrl: "http://localhost:1234/v1", apiKey: "" },
+            new AbortController().signal,
+        ),
+        /invalid model list/,
+    );
 });

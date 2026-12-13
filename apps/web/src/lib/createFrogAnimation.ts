@@ -25,7 +25,7 @@ export function createFrogAnimation(durations: () => readonly number[]) {
         clickTimer = setTimeout(() => setSpeaking(false), 200);
     }
     async function playIntro() {
-        if (!(await waitForFrogImages())) return;
+        if (!(await waitForFrogImages()) || introCancelled) return;
         await transitions.wait();
         if (introCancelled) return;
 
@@ -38,7 +38,7 @@ export function createFrogAnimation(durations: () => readonly number[]) {
                     setSpeaking(true);
                 }, elapsed),
             );
-            timers.push(setTimeout(() => setSpeaking(false), elapsed + duration - 65));
+            timers.push(setTimeout(() => setSpeaking(false), elapsed + Math.max(0, duration - 65)));
             elapsed += duration;
         });
     }

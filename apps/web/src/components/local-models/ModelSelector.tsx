@@ -33,10 +33,10 @@ export default function ModelSelector() {
                         None
                     </option>
                 </Show>
-                <For each={options()}>
+                <For each={options()} keyed={(model) => model.id}>
                     {(model) => (
-                        <option value={model.id} selected={model.id === selectedModel()}>
-                            {model.name}
+                        <option value={model().id} selected={model().id === selectedModel()}>
+                            {model().name}
                         </option>
                     )}
                 </For>

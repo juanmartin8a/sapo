@@ -7,7 +7,10 @@ import {
     useContext,
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { SUBSCRIPTION_REQUIRED_MESSAGE } from "@sapo/backend/constants/subscriptions";
+import {
+    DEFAULT_SUBSCRIPTION_PLAN_LIMITS,
+    SUBSCRIPTION_REQUIRED_MESSAGE,
+} from "@sapo/backend/constants/subscriptions";
 import { createLocalModelStore } from "@/stores/localModelStore";
 import { LOCAL_INPUT_LIMIT } from "@sapo/browser-ai/config";
 import { createTranslationStore } from "@/stores/translationStore";
@@ -15,7 +18,6 @@ import { useAuthState } from "./AuthProvider";
 import { loadPreferences, savePreferences } from "@/lib/preferences";
 import { watchPwaThemeColor } from "@/lib/site-theme";
 import { createPwaStore } from "@/stores/pwaStore";
-import { DEFAULT_SUBSCRIPTION_PLAN_LIMITS } from "@/constants/translation";
 import { requiresLocalModel } from "./translation-access";
 
 function createAppState(pwa: boolean) {

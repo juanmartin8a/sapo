@@ -1,20 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createTestServer } from "../helpers/vite.ts";
+import { deferred } from "../helpers/async.ts";
+import { mockGlobals } from "../helpers/globals.ts";
+import { createTestServer, srcAlias } from "../helpers/vite.ts";
 import { localTranslationPrompt, localRespellPrompt } from "@sapo/browser-ai/prompt";
-
-function deferred<T>() {
-    let resolve!: (value: T) => void;
-    const promise = new Promise<T>((done) => {
-        resolve = done;
-    });
-    return { promise, resolve };
-}
 
 class WorkerError extends Event {
     error = new Error("Worker crashed");
 }
-Object.assign(globalThis, { ErrorEvent: WorkerError });
 class FakeWllamaRuntimeError extends Error {}
 
 class FakeWllama {
@@ -38,7 +31,8 @@ class FakeWllama {
         this.config.logger.error(error);
     }
 }
-Object.assign(globalThis, {
+mockGlobals(after, {
+    ErrorEvent: WorkerError,
     __sapoBrowserModelTest: {
         Wllama: FakeWllama,
         WllamaRuntimeError: FakeWllamaRuntimeError,
@@ -46,7 +40,7 @@ Object.assign(globalThis, {
 });
 const server = await createTestServer({
     ssr: { noExternal: ["@wllama/wllama"] },
-    resolve: { alias: { "@": new URL("../../src", import.meta.url).pathname } },
+    resolve: { alias: { "@": srcAlias } },
     plugins: [
         {
             name: "browser-model-test-runtime",

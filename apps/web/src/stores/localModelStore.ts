@@ -3,9 +3,10 @@ import { DEFAULT_LOCAL_PREFERENCES, type LocalModelPreferences } from "@sapo/bro
 import { validateModelFiles } from "@sapo/browser-ai/files";
 import { generateOnServer, listServerModels } from "@sapo/browser-ai/server";
 import { runLocalTransformation } from "@sapo/browser-ai/transform";
+import type { TranslationRequest } from "@sapo/client-core/translation-request";
+import type { TranslationStreamToken } from "@sapo/client-core/translation-stream";
 import type { createBrowserModel } from "@/lib/local-models/browser";
 import { loadLocalPreferences, saveLocalPreferences } from "@/lib/local-models/config";
-import type { TranslationRequest, TranslationStreamToken } from "@/types/translation";
 
 type BrowserModel = ReturnType<typeof createBrowserModel>;
 interface ModelEntry {
@@ -28,11 +29,14 @@ export function createLocalModelStore(onChange: () => void) {
         error: null as string | null,
     });
     const files = new Map<string, File[]>();
+    let persisted: LocalModelPreferences = { ...DEFAULT_LOCAL_PREFERENCES };
+    let apiKey = "";
     let browser: Promise<BrowserModel> | undefined;
     let discovery: AbortController | undefined;
     let loading: AbortController | undefined;
     let disposed = false;
     let importVersion = 0;
+    let unloadGeneration = 0;
     const getBrowser = () =>
         (browser ??= import("@/lib/local-models/browser")
             .then(({ createBrowserModel }) => createBrowserModel())
@@ -40,7 +44,7 @@ export function createLocalModelStore(onChange: () => void) {
                 browser = undefined;
                 throw error;
             }));
-    const connection = () => ({ baseUrl: state.baseUrl, apiKey: state.apiKey });
+    const connection = () => ({ baseUrl: persisted.baseUrl, apiKey });
     const fail = (error: unknown) => {
         if (!disposed)
             setState((draft) => {
@@ -51,29 +55,44 @@ export function createLocalModelStore(onChange: () => void) {
     function cancelDiscovery() {
         discovery?.abort();
         discovery = undefined;
-        setState((draft) => {
-            draft.discovering = false;
-        });
+        if (!disposed)
+            setState((draft) => {
+                draft.discovering = false;
+            });
     }
-    function unload() {
+    function unload(reportError = false) {
+        const run = ++unloadGeneration;
         loading?.abort();
-        setState((draft) => {
-            draft.loadedModel = "";
-        });
-        if (browser) void browser.then((engine) => engine.unload()).catch(fail);
+        if (!disposed)
+            setState((draft) => {
+                draft.loadedModel = "";
+            });
+        if (browser)
+            void browser
+                .then((engine) => engine.unload())
+                .catch((error) => {
+                    if (reportError && run === unloadGeneration) fail(error);
+                });
     }
     function configure(preferences: Partial<LocalModelPreferences>) {
         onChange();
         cancelDiscovery();
         if (
-            (preferences.source !== undefined && preferences.source !== state.source) ||
+            (preferences.source !== undefined && preferences.source !== persisted.source) ||
             (preferences.acceleration !== undefined &&
-                preferences.acceleration !== state.acceleration) ||
+                preferences.acceleration !== persisted.acceleration) ||
             preferences.enabled === false
         )
             unload();
+        else ++unloadGeneration;
         const newServer =
-            preferences.baseUrl !== undefined && preferences.baseUrl !== state.baseUrl;
+            preferences.baseUrl !== undefined && preferences.baseUrl !== persisted.baseUrl;
+        if (newServer) apiKey = "";
+        persisted = {
+            ...persisted,
+            ...preferences,
+            ...(newServer ? { serverModel: "" } : {}),
+        };
         setState((draft) => {
             Object.assign(draft, preferences);
             draft.error = null;
@@ -84,11 +103,7 @@ export function createLocalModelStore(onChange: () => void) {
                 draft.apiKey = "";
             }
         });
-        saveLocalPreferences({
-            ...state,
-            ...preferences,
-            ...(newServer ? { serverModel: "" } : {}),
-        });
+        saveLocalPreferences(persisted);
     }
     async function refreshModels() {
         cancelDiscovery();
@@ -102,21 +117,23 @@ export function createLocalModelStore(onChange: () => void) {
         try {
             const models = await listServerModels(connection(), controller.signal);
             if (discovery !== controller || disposed) return;
-            const serverModel = state.serverModel || models[0] || "";
+            const serverModel = persisted.serverModel || models[0] || "";
+            persisted = { ...persisted, serverModel };
             setState((draft) => {
                 draft.models = models;
                 draft.modelsDiscovered = true;
                 draft.serverModel = serverModel;
             });
-            saveLocalPreferences({ ...state, serverModel });
+            saveLocalPreferences(persisted);
         } catch (error) {
             if (!controller.signal.aborted && discovery === controller) fail(error);
         } finally {
             if (discovery === controller) {
                 discovery = undefined;
-                setState((draft) => {
-                    draft.discovering = false;
-                });
+                if (!disposed)
+                    setState((draft) => {
+                        draft.discovering = false;
+                    });
             }
         }
     }
@@ -139,7 +156,7 @@ export function createLocalModelStore(onChange: () => void) {
             setState((draft) => {
                 draft.browserModels.push({
                     id,
-                    name: selected[0].name.replace(/-00001-of-\d{5}/, ""),
+                    name: selected[0].name.replace(/-00001-of-\d{5}/i, ""),
                     size: selected.reduce((total, file) => total + file.size, 0),
                 });
             });
@@ -157,9 +174,10 @@ export function createLocalModelStore(onChange: () => void) {
             return;
         }
         onChange();
+        ++unloadGeneration;
         const controller = new AbortController();
         loading = controller;
-        const acceleration = state.acceleration;
+        const acceleration = persisted.acceleration;
         setState((draft) => {
             draft.loading = true;
             draft.loadedModel = "";
@@ -176,11 +194,13 @@ export function createLocalModelStore(onChange: () => void) {
         } catch (error) {
             if (!controller.signal.aborted) fail(error);
         } finally {
-            loading = undefined;
-            if (!disposed)
-                setState((draft) => {
-                    draft.loading = false;
-                });
+            if (loading === controller) {
+                loading = undefined;
+                if (!disposed)
+                    setState((draft) => {
+                        draft.loading = false;
+                    });
+            }
         }
     }
     return {
@@ -197,14 +217,16 @@ export function createLocalModelStore(onChange: () => void) {
         loadModel,
         selectBrowserModel,
         initialize: () => {
-            const preferences = loadLocalPreferences();
+            persisted = loadLocalPreferences();
             setState((draft) => {
-                Object.assign(draft, preferences);
+                Object.assign(draft, persisted);
             });
         },
         setApiKey: (value: string) => {
             onChange();
             cancelDiscovery();
+            ++unloadGeneration;
+            apiKey = value;
             setState((draft) => {
                 draft.apiKey = value;
                 draft.models = [];
@@ -214,7 +236,7 @@ export function createLocalModelStore(onChange: () => void) {
         },
         unload: () => {
             onChange();
-            unload();
+            unload(true);
         },
         removeModel: (id: string) => {
             if (state.browserModel === id) {
@@ -238,9 +260,9 @@ export function createLocalModelStore(onChange: () => void) {
             signal: AbortSignal,
             onToken: (token: TranslationStreamToken) => void,
         ) => {
-            if (state.source === "server") {
+            if (persisted.source === "server") {
                 const server = connection();
-                const model = state.serverModel;
+                const model = persisted.serverModel;
                 return runLocalTransformation(
                     request,
                     (...args) => generateOnServer(server, model, ...args),

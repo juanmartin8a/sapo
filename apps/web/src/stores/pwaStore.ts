@@ -14,10 +14,13 @@ export function createPwaStore(enabled: boolean) {
     });
     let prompt: InstallPrompt | null = null;
     let registration: ServiceWorkerRegistration | undefined;
+    let installingWorker: ServiceWorker | null = null;
+    let onControllerChange: (() => void) | null = null;
 
     return {
         state,
         initialize: () => {
+            let disposed = false;
             const network = () =>
                 setState((draft) => {
                     draft.online = navigator.onLine;
@@ -37,23 +40,27 @@ export function createPwaStore(enabled: boolean) {
                 });
             };
             const checkWaiting = () => {
+                if (disposed) return;
                 if (registration?.waiting && navigator.serviceWorker.controller)
                     setState((draft) => {
                         draft.updateAvailable = true;
                     });
             };
-            const standalone = window.matchMedia("(display-mode: standalone)");
             network();
-            setState((draft) => {
-                draft.installed = enabled && standalone.matches;
-            });
-            window.addEventListener("online", network);
-            window.addEventListener("offline", network);
             if (enabled) {
+                const standalone = window.matchMedia("(display-mode: standalone)");
+                setState((draft) => {
+                    draft.installed = standalone.matches;
+                });
                 window.addEventListener("beforeinstallprompt", install);
                 window.addEventListener("appinstalled", installed);
+            } else {
+                setState((draft) => {
+                    draft.installed = false;
+                });
             }
-            let disposed = false;
+            window.addEventListener("online", network);
+            window.addEventListener("offline", network);
             // Retire the previous /app worker without touching other registrations.
             if ("serviceWorker" in navigator) {
                 void navigator.serviceWorker
@@ -72,7 +79,9 @@ export function createPwaStore(enabled: boolean) {
                         registration = result;
                         checkWaiting();
                         result.onupdatefound = () => {
-                            if (result.installing) result.installing.onstatechange = checkWaiting;
+                            if (installingWorker) installingWorker.onstatechange = null;
+                            installingWorker = result.installing;
+                            if (installingWorker) installingWorker.onstatechange = checkWaiting;
                         };
                     })
                     .catch(() => {
@@ -83,9 +92,22 @@ export function createPwaStore(enabled: boolean) {
                 disposed = true;
                 window.removeEventListener("online", network);
                 window.removeEventListener("offline", network);
-                window.removeEventListener("beforeinstallprompt", install);
-                window.removeEventListener("appinstalled", installed);
+                if (enabled) {
+                    window.removeEventListener("beforeinstallprompt", install);
+                    window.removeEventListener("appinstalled", installed);
+                }
+                if (installingWorker) {
+                    installingWorker.onstatechange = null;
+                    installingWorker = null;
+                }
                 if (registration) registration.onupdatefound = null;
+                if (onControllerChange && "serviceWorker" in navigator) {
+                    navigator.serviceWorker.removeEventListener(
+                        "controllerchange",
+                        onControllerChange,
+                    );
+                    onControllerChange = null;
+                }
             };
         },
         install: async () => {
@@ -95,16 +117,24 @@ export function createPwaStore(enabled: boolean) {
             setState((draft) => {
                 draft.installable = false;
             });
-            await current.prompt();
-            await current.userChoice;
+            try {
+                await current.prompt();
+                await current.userChoice;
+            } catch {
+                /* Installation remains optional if the browser dismisses or invalidates the prompt. */
+            }
         },
         update: () => {
             if (!registration?.waiting) return;
-            navigator.serviceWorker.addEventListener(
-                "controllerchange",
-                () => window.location.reload(),
-                { once: true },
-            );
+            if (!onControllerChange) {
+                onControllerChange = () => {
+                    onControllerChange = null;
+                    window.location.reload();
+                };
+                navigator.serviceWorker.addEventListener("controllerchange", onControllerChange, {
+                    once: true,
+                });
+            }
             registration.waiting.postMessage("SKIP_WAITING");
         },
     };

@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { parseSetCookieHeader, splitSetCookieHeader } from "better-auth/cookies";
+import { splitSetCookieHeader } from "better-auth/cookies";
 import { AUTH_BASE_PATH, type AuthBootstrap } from "../auth-bootstrap.ts";
 import { translatorBase } from "../translator-paths.ts";
 import { isIP } from "node:net";
@@ -21,6 +21,20 @@ const ENDPOINTS = new Set([
     "POST /migrate",
 ]);
 
+function cancelBody(response: Response) {
+    void response.body?.cancel().catch(() => undefined);
+}
+
+function isJsonContentType(header: string | null) {
+    if (!header) return false;
+    const mediaType = header.split(";", 1)[0].trim().toLowerCase();
+    return mediaType === "application/json";
+}
+
+function rawSetCookies(response: Response) {
+    return response.headers.getSetCookie().flatMap(splitSetCookieHeader);
+}
+
 // Only public keys are cached across requests. Identity is always request-local.
 export function createWebAuthServer(options: {
     siteUrl: string;
@@ -29,8 +43,9 @@ export function createWebAuthServer(options: {
     fetch?: typeof fetch;
     keys?: JWTVerifyGetKey;
 }) {
-    const siteUrl = new URL(options.siteUrl).origin;
-    if (new URL(siteUrl).protocol !== "https:") throw new Error("Convex auth requires HTTPS.");
+    const parsedSiteUrl = new URL(options.siteUrl);
+    if (parsedSiteUrl.protocol !== "https:") throw new Error("Convex auth requires HTTPS.");
+    const siteUrl = parsedSiteUrl.origin;
     const request = options.fetch ?? fetch;
     const flowCookieName = options.secureCookies ? "__Host-sapo-auth-flow" : "sapo-auth-flow";
     const flowCookie = (value: string, maxAge: number) =>
@@ -70,9 +85,7 @@ export function createWebAuthServer(options: {
     }
 
     function setCookies(response: Response) {
-        const value = response.headers.get("set-cookie");
-        if (!value) return [];
-        return splitSetCookieHeader(value).flatMap(scopeCookie);
+        return rawSetCookies(response).flatMap(scopeCookie);
     }
 
     function scopeCookie(cookie: string) {
@@ -171,7 +184,6 @@ export function createWebAuthServer(options: {
                 userId: payload.sub,
                 name: typeof payload.name === "string" ? payload.name : null,
                 email: payload.email,
-                expiresAtMs: payload.exp! * 1000,
             },
         };
     }
@@ -190,16 +202,21 @@ export function createWebAuthServer(options: {
         }
         try {
             const response = await upstream(incoming, "/convex/token");
-            for (const cookie of setCookies(response)) headers.append("set-cookie", cookie);
             if (response.status === 401 || response.status === 403) {
+                cancelBody(response);
+                for (const cookie of setCookies(response)) headers.append("set-cookie", cookie);
                 for (const name of ["session_token", "convex_jwt"])
                     for (const cookie of scopeCookie(`${COOKIE_PREFIX}${name}=; Max-Age=0`))
                         headers.append("set-cookie", cookie);
                 return { auth: signedOut, headers };
             }
-            if (!response.ok) return { auth: checking, headers };
+            if (!response.ok) {
+                cancelBody(response);
+                return { auth: checking, headers };
+            }
             const data = (await response.json()) as { token?: unknown };
             const auth = typeof data.token === "string" ? await verify(data.token) : checking;
+            for (const cookie of setCookies(response)) headers.append("set-cookie", cookie);
             return { auth, headers };
         } catch {
             return { auth: checking, headers };
@@ -217,24 +234,35 @@ export function createWebAuthServer(options: {
             return new Response(null, { status: 403, headers: PRIVATE_HEADERS });
         if (!ENDPOINTS.has(`${incoming.method} ${path}`))
             return new Response(null, { status: 404, headers: PRIVATE_HEADERS });
-        if (
-            incoming.method === "POST" &&
-            !incoming.headers.get("content-type")?.startsWith("application/json")
-        )
+        if (incoming.method === "POST" && !isJsonContentType(incoming.headers.get("content-type")))
             return new Response(null, { status: 415, headers: PRIVATE_HEADERS });
         try {
-            if (path === "/migrate") return await migrate(incoming);
             let body = incoming.method === "POST" ? await incoming.text() : undefined;
             if (body && body.length > 16_384)
                 return new Response(null, { status: 413, headers: PRIVATE_HEADERS });
+            if (path === "/migrate") return await migrate(incoming, body ?? "");
             let flow: string | undefined;
             if (path === "/sign-in/social") {
-                const data = JSON.parse(body ?? "{}");
-                if (!["google", "apple"].includes(data.provider))
+                let data: Record<string, unknown>;
+                let callback: URL;
+                try {
+                    const parsed: unknown = JSON.parse(body || "{}");
+                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                        return new Response(null, { status: 400, headers: PRIVATE_HEADERS });
+                    data = parsed as Record<string, unknown>;
+                    if (
+                        typeof data.provider !== "string" ||
+                        !["google", "apple"].includes(data.provider)
+                    )
+                        return new Response(null, { status: 400, headers: PRIVATE_HEADERS });
+                    if (data.callbackURL !== undefined && typeof data.callbackURL !== "string")
+                        return new Response(null, { status: 400, headers: PRIVATE_HEADERS });
+                    callback = new URL(data.callbackURL ?? "/auth-callback/", url.origin);
+                } catch {
                     return new Response(null, { status: 400, headers: PRIVATE_HEADERS });
+                }
                 flow = crypto.randomUUID();
                 // Only allow the two same-origin translator destinations.
-                const callback = new URL(data.callbackURL ?? "/auth-callback/", url.origin);
                 const basePath =
                     callback.origin === url.origin && callback.pathname === "/pwa/auth-callback/"
                         ? "/pwa"
@@ -251,11 +279,14 @@ export function createWebAuthServer(options: {
             headers.set("content-type", response.headers.get("content-type") ?? "application/json");
             const retryAfter = response.headers.get("retry-after");
             if (retryAfter) headers.set("retry-after", retryAfter);
+            let responseBody: BodyInit | null = response.body;
             // Older browsers send their scoped session to this unchanged API.
             // Promote only the session confirmed by Better Auth, preserving expiry.
             if (path === "/get-session" && response.ok) {
                 const cookies = authCookies(incoming.headers.get("cookie"));
-                const data: unknown = await response.clone().json();
+                const text = await response.text();
+                responseBody = text;
+                const data: unknown = JSON.parse(text);
                 for (const cookie of verifiedSessionCookies(data, cookies))
                     headers.append("set-cookie", cookie);
             }
@@ -263,7 +294,7 @@ export function createWebAuthServer(options: {
             if (flow && response.ok) headers.append("set-cookie", flowCookie(flow, 600));
             const location = response.headers.get("location");
             if (location) headers.set("location", location);
-            return new Response(response.body, { status: response.status, headers });
+            return new Response(responseBody, { status: response.status, headers });
         } catch {
             return Response.json(
                 { message: "Authentication is temporarily unavailable. Please try again." },
@@ -272,13 +303,20 @@ export function createWebAuthServer(options: {
         }
     }
 
-    async function migrate(incoming: Request) {
+    async function migrate(incoming: Request, rawBody: string) {
         const headers = new Headers(PRIVATE_HEADERS);
-        if (incoming.method !== "POST") return new Response(null, { status: 405, headers });
         // A current browser session always takes precedence over an old cache.
         if (cookieValue(authCookies(incoming.headers.get("cookie")), "session_token"))
             return Response.json({ migrated: false }, { headers });
-        const body = (await incoming.json()) as { cookies?: unknown };
+        let body: { cookies?: unknown };
+        try {
+            const parsed: unknown = JSON.parse(rawBody);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                return new Response(null, { status: 400, headers });
+            body = parsed as { cookies?: unknown };
+        } catch {
+            return new Response(null, { status: 400, headers });
+        }
         if (typeof body.cookies !== "string" || body.cookies.length > 16_384)
             return new Response(null, { status: 400, headers });
         const cookies = authCookies(body.cookies);
@@ -288,9 +326,14 @@ export function createWebAuthServer(options: {
         const response = await upstream(incoming, "/get-session?disableCookieCache=true", {
             cookies,
         });
-        if (response.status === 401 || response.status === 403)
+        if (response.status === 401 || response.status === 403) {
+            cancelBody(response);
             return Response.json({ migrated: false }, { headers });
-        if (!response.ok) throw new Error("Session migration unavailable.");
+        }
+        if (!response.ok) {
+            cancelBody(response);
+            throw new Error("Session migration unavailable.");
+        }
         const verified = verifiedSessionCookies(await response.json(), cookies);
         if (!verified.length) return Response.json({ migrated: false }, { headers });
         for (const cookie of verified) headers.append("set-cookie", cookie);
@@ -320,7 +363,10 @@ export function createWebAuthServer(options: {
                 // A callback must not inherit the previous account's cached session.
                 cookies: "",
             });
-            if (!response.ok) return new Response(null, { status: 303, headers });
+            if (!response.ok) {
+                cancelBody(response);
+                return new Response(null, { status: 303, headers });
+            }
             const data = (await response.json()) as {
                 session?: { token?: unknown };
                 user?: { id?: unknown };
@@ -329,11 +375,18 @@ export function createWebAuthServer(options: {
             if (typeof data.session?.token !== "string" || cookies.length === 0)
                 return new Response(null, { status: 303, headers });
             // Reading the new session also seeds Convex's signed profile JWT.
-            const cookieHeader = [...parseSetCookieHeader(response.headers.get("set-cookie") ?? "")]
-                .map(([name, cookie]) => `${name}=${cookie.value}`)
-                .join("; ");
+            // Preserve raw cookie wire encoding and RFC 6265 last-wins Set-Cookie order.
+            const cookieHeader = authCookies(
+                rawSetCookies(response)
+                    .reverse()
+                    .map((cookie) => cookie.split(";", 1)[0].trim())
+                    .join("; "),
+            );
             const session = await upstream(incoming, "/get-session", { cookies: cookieHeader });
-            if (!session.ok) return new Response(null, { status: 303, headers });
+            if (!session.ok) {
+                cancelBody(session);
+                return new Response(null, { status: 303, headers });
+            }
             const confirmed = (await session.json()) as { user?: { id?: unknown } } | null;
             if (!confirmed?.user?.id || confirmed.user.id !== data.user?.id)
                 return new Response(null, { status: 303, headers });
@@ -350,11 +403,36 @@ export function createWebAuthServer(options: {
 }
 
 let server: ReturnType<typeof createWebAuthServer> | undefined;
+
 export function getWebAuthServer() {
-    if (!import.meta.env.VITE_CONVEX_SITE_URL) return null;
+    const siteUrl = import.meta.env?.VITE_CONVEX_SITE_URL;
+    if (!siteUrl) return null;
     return (server ??= createWebAuthServer({
-        siteUrl: import.meta.env.VITE_CONVEX_SITE_URL,
-        secureCookies: import.meta.env.PROD,
+        siteUrl,
+        secureCookies: Boolean(import.meta.env?.PROD),
         vercelProxy: process.env.VERCEL === "1",
     }));
+}
+
+export function handleAuthProxy(request: Request) {
+    return (
+        getWebAuthServer()?.proxy(request) ??
+        Response.json(
+            { message: "Authentication is temporarily unavailable. Please try again." },
+            { status: 503, headers: PRIVATE_HEADERS },
+        )
+    );
+}
+
+export function handleAuthCallback(request: Request) {
+    const webAuth = getWebAuthServer();
+    if (webAuth) return webAuth.callback(request);
+    const url = new URL(request.url);
+    return new Response(null, {
+        status: 303,
+        headers: {
+            ...PRIVATE_HEADERS,
+            Location: `${translatorBase(url.pathname)}/auth/?error=sign_in_failed`,
+        },
+    });
 }

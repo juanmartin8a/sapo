@@ -6,7 +6,7 @@ const escapeHtml = (value: string) =>
         .replaceAll('"', "&quot;")
         .replaceAll("'", "&#39;");
 
-const escapeAttribute = (value: string) => escapeHtml(value).replaceAll("`", "&#96;");
+const isSafeHref = (href: string) => /^(?:https?:\/\/|mailto:|\/(?!\/)|#)/i.test(href);
 
 const renderInline = (value: string, linksInNewTab = false) => {
     let html = escapeHtml(value);
@@ -15,8 +15,10 @@ const renderInline = (value: string, linksInNewTab = false) => {
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
     html = html.replace(/\[([^\]]+)]\(([^)]+)\)/g, (_match, text: string, href: string) => {
+        const trimmed = href.trim();
+        if (!isSafeHref(trimmed)) return text;
         const attributes = linksInNewTab ? ' target="_blank" rel="noopener noreferrer"' : "";
-        return `<a href="${escapeAttribute(href)}"${attributes}>${text}</a>`;
+        return `<a href="${trimmed.replaceAll("`", "&#96;")}"${attributes}>${text}</a>`;
     });
 
     return html;

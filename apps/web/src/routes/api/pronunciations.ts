@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { databaseResponse } from "@/lib/server/database-response";
 import { listPronunciations, parsePronunciationQuery } from "@/lib/server/pronunciations";
 import { getTursoClient } from "@/lib/server/turso";
+
 export const Route = createFileRoute("/api/pronunciations")({
     server: {
         handlers: {

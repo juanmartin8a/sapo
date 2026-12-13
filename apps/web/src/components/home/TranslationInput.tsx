@@ -20,7 +20,7 @@ export default function TranslationInput() {
         let width = input.clientWidth;
         const resize = () => {
             if (!stacked.matches) {
-                input.style.removeProperty("height");
+                if (input.style.height) input.style.removeProperty("height");
                 return;
             }
             input.style.height = "auto";

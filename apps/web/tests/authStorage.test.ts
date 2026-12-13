@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { crossDomainClient } from "@convex-dev/better-auth/client/plugins";
+import { mockGlobals } from "./helpers/globals.ts";
 import { isAuthSessionStorageChange } from "../src/lib/auth-storage.ts";
 
 test("Convex JWT renewal and session-cache writes do not trigger cross-tab refresh loops", async () => {
@@ -95,5 +96,52 @@ test("cookie expiry metadata and unrelated preferences do not change session ide
             newValue: "invalid JSON",
         }),
         true,
+    );
+});
+
+test("storage events from other storage areas or blocked localStorage are ignored safely", (context) => {
+    const local = {} as Storage;
+    const session = {} as Storage;
+    mockGlobals(context.after.bind(context), { localStorage: local });
+    assert.equal(
+        isAuthSessionStorageChange({
+            key: null,
+            oldValue: null,
+            newValue: null,
+            storageArea: session,
+        }),
+        false,
+    );
+    assert.equal(
+        isAuthSessionStorageChange({
+            key: "better-auth_cookie",
+            oldValue: "{}",
+            newValue: "invalid JSON",
+            storageArea: null,
+        }),
+        false,
+    );
+    assert.equal(
+        isAuthSessionStorageChange({
+            key: null,
+            oldValue: null,
+            newValue: null,
+            storageArea: local,
+        }),
+        true,
+    );
+    mockGlobals(context.after.bind(context), {
+        get localStorage() {
+            throw new DOMException("Blocked", "SecurityError");
+        },
+    });
+    assert.equal(
+        isAuthSessionStorageChange({
+            key: "better-auth_cookie",
+            oldValue: null,
+            newValue: "{}",
+            storageArea: null,
+        }),
+        false,
     );
 });

@@ -1,4 +1,4 @@
-import { cp, mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { iconAssetNames } from "../src/constants/icons.ts";
 
 const publicAssets = new URL("../public/app/", import.meta.url);
@@ -14,5 +14,11 @@ await Promise.all(
     ),
 );
 await Promise.all(
-    sharedAssets.map((file) => cp(new URL(file, mobileAssets), new URL(file, publicAssets))),
+    sharedAssets.map(async (file) => {
+        const source = await readFile(new URL(file, mobileAssets));
+        const destination = new URL(file, publicAssets);
+        const existing = await readFile(destination).catch(() => null);
+        if (existing && Buffer.compare(existing, source) === 0) return;
+        await writeFile(destination, source);
+    }),
 );

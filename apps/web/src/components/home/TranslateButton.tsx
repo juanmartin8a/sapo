@@ -3,7 +3,7 @@ import { useAppState } from "@/providers/AppProvider";
 import Icon from "@/components/ui/Icon";
 
 export default function TranslateButton() {
-    const { translation, auth, pwa, inputLimit, localOnly } = useAppState();
+    const { translation, auth, pwa, inputLimit } = useAppState();
     const { busy, characterCount, operationLabel } = translation;
     const actionLabel = () =>
         busy() ? "Stop request" : translation.isRepeat() ? "Repeat last request" : operationLabel();
@@ -17,7 +17,6 @@ export default function TranslateButton() {
         translation.setError(null);
         const local = translation.usesLocalModel();
         if (!local) {
-            if (localOnly()) return;
             if (!pwa.state.online) {
                 translation.setError("You’re offline. Connect to the internet to continue.");
                 return;
@@ -48,9 +47,10 @@ export default function TranslateButton() {
     onSettled(() => {
         const shortcut = (event: KeyboardEvent) => {
             if (
+                !event.repeat &&
                 (event.metaKey || event.ctrlKey) &&
                 event.key === "Enter" &&
-                !document.querySelector("dialog[open], dialog:popover-open")
+                !document.querySelector("dialog[open], [popover]:popover-open")
             ) {
                 event.preventDefault();
                 submit();
@@ -62,13 +62,14 @@ export default function TranslateButton() {
 
     return (
         <button
+            type="button"
             class="translate-button"
             onClick={submit}
             disabled={
                 !busy() &&
                 (!translation.state.input.trim() ||
                     (!translation.usesLocalModel() &&
-                        (localOnly() || auth.state.status === "checking" || !pwa.state.online)))
+                        (auth.state.status === "checking" || !pwa.state.online)))
             }
             aria-label={actionLabel()}
         >

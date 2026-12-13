@@ -4,7 +4,8 @@ import { readAccountPreview } from "./auth-preview";
 // One-time migration from the former cross-domain localStorage transport.
 // New sessions are stored exclusively in HttpOnly, first-party cookies.
 function legacyCookies() {
-    const cookies = JSON.parse(localStorage.getItem("better-auth_cookie") ?? "{}");
+    const cookies: unknown = JSON.parse(localStorage.getItem("better-auth_cookie") ?? "{}");
+    if (!cookies || typeof cookies !== "object" || Array.isArray(cookies)) return "";
     return Object.entries(cookies as Record<string, { value?: unknown; expires?: string }>)
         .filter(
             ([name, cookie]) =>

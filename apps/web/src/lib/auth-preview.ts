@@ -20,8 +20,8 @@ function identifier(value: unknown): value is string {
 }
 
 // This is an untrusted display hint, never evidence of authentication or access.
-// Read through Better Auth so its cookie expiry handling remains authoritative
-// for which stored cookies are still sent. Do not create another persisted cache.
+// Cookie expiry handling remains authoritative for which legacy cookies are still
+// valid. Do not create another persisted cache.
 export function readAccountPreview(cache: SessionCache, now = Date.now()): AccountPreview | null {
     try {
         const data = record(cache.getSessionData());
@@ -47,9 +47,9 @@ export function readAccountPreview(cache: SessionCache, now = Date.now()): Accou
             .split(";")
             .flatMap((cookie) => {
                 const separator = cookie.indexOf("=");
+                if (separator < 0) return [];
                 const name = cookie.slice(0, separator).trim();
                 if (
-                    separator < 0 ||
                     !["better-auth.session_token", "__Secure-better-auth.session_token"].includes(
                         name,
                     )

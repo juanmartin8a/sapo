@@ -83,7 +83,7 @@ body {
 .site-header nav a {
     padding: 12px 0;
 }
-.site-header nav > a:not(.site-account) {
+.site-header nav > a {
     flex-shrink: 0;
 }
 .site-header a {
@@ -169,7 +169,6 @@ body {
     flex: 0 1 auto;
     gap: 8px;
     margin-inline-start: 8px;
-    font: inherit;
     font-size: 13px;
     font-style: italic;
     white-space: nowrap;
