@@ -3,8 +3,9 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build:firefox": "bun scripts/build.ts --firefox",
         "build": "bun scripts/build.ts",
+        "build:firefox": "bun scripts/build.ts --firefox",
+        "demo": "bun scripts/local-demo.ts",
         "check": "tsc --noEmit",
         "typecheck": "tsc --noEmit",
         "test": "tsx --test tests/*.test.ts",

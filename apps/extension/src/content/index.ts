@@ -24,7 +24,6 @@ function start() {
 
     const passages = new Set<Passage>();
     const owners = new WeakMap<HTMLElement, Passage>();
-    const heartbeats = new WeakMap<Passage, ReturnType<typeof setInterval>>();
     const pendingPassages = new Set<Passage>();
     let progressFrame: number | undefined;
     let observingDocument = false;
@@ -154,8 +153,10 @@ function start() {
     function closeRequest(passage: Passage) {
         const { port } = passage;
         passage.port = undefined;
-        clearInterval(heartbeats.get(passage));
-        heartbeats.delete(passage);
+        if (!SAPO_FIREFOX) {
+            clearInterval(passage.heartbeat);
+            passage.heartbeat = undefined;
+        }
         port?.disconnect();
     }
 
@@ -227,14 +228,16 @@ function start() {
             const port = chrome.runtime.connect({ name: "sapo:transform" });
             passage.port = port;
             passage.error = undefined;
-            const pending = setInterval(() => {
-                try {
-                    port.postMessage({ type: "heartbeat" });
-                } catch {
-                    clearInterval(pending);
-                }
-            }, 15_000);
-            heartbeats.set(passage, pending);
+            // Only Chrome needs traffic to keep the service worker alive during inference.
+            if (!SAPO_FIREFOX) {
+                passage.heartbeat = setInterval(() => {
+                    try {
+                        port.postMessage({ type: "heartbeat" });
+                    } catch {
+                        clearInterval(passage.heartbeat);
+                    }
+                }, 15_000);
+            }
             port.onMessage.addListener((reply: TransformReply) => {
                 if (passage.port !== port) return;
                 if (reply.type === "checking-access" || reply.type === "running") {

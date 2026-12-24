@@ -316,8 +316,13 @@ function selectSettings(open: boolean) {
 async function configureServer(discovery: boolean) {
     cancelDiscovery();
     const url = normalizeServerUrl(endpoint.value);
-    // Chrome requires the permission prompt to originate in the click handler.
-    if (!(await chrome.permissions.request({ origins: [serverPermission(url)] }))) {
+    const origin = serverPermission(url);
+    // Firefox MV2 already grants required hosts. Request optional hosts synchronously
+    // from the click handler so the browser still recognizes the user gesture.
+    const required =
+        SAPO_FIREFOX &&
+        chrome.runtime.getManifest().permissions?.some((permission) => permission === origin);
+    if (!required && !(await chrome.permissions.request({ origins: [origin] }))) {
         throw new Error("Allow access to this server to use its models.");
     }
     const previousUrl = preferences.local.baseUrl;
@@ -380,14 +385,14 @@ async function initialize() {
         void send("account:open", { signedIn: Boolean(access?.account) }).catch(fail);
     });
     accountRetry.addEventListener("click", () => void loadAccount());
+    const backgroundUrl = chrome.runtime.getURL(
+        SAPO_FIREFOX ? "_generated_background_page.html" : "background.js",
+    );
     chrome.runtime.onMessage.addListener((incoming, sender) => {
         if (
             incoming?.type === "account:recheck" &&
             sender.id === chrome.runtime.id &&
-            sender.url ===
-                chrome.runtime.getURL(
-                    SAPO_FIREFOX ? "_generated_background_page.html" : "background.js",
-                )
+            sender.url === backgroundUrl
         ) {
             void loadAccount();
         }

@@ -103,13 +103,19 @@ use.addEventListener("click", () => {
 });
 
 async function initialize() {
-    const [{ preferences }] = await Promise.all([getSettings(), send("model:open")]);
+    const [{ preferences }, current] = await Promise.all([
+        getSettings(),
+        send<BrowserModelState>("model:status"),
+    ]);
     setTheme(preferences.theme);
     if (!accelerationDirty && state.status !== "ready") {
         acceleration.value = preferences.local.acceleration;
     }
-    const current = await send<BrowserModelState>("model:status");
     if (!receivedBroadcast) render(current);
 }
 
-void initialize().catch(fail);
+void initialize().catch((error: unknown) => {
+    // A failed concurrent startup must not leave the Load button disabled.
+    if (!receivedBroadcast) render(EMPTY_MODEL);
+    fail(error);
+});

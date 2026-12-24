@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { createManifest } from "./manifest";
 import { packageWllamaWorker } from "./wllama-build";
 
 const root = new URL("../", import.meta.url);
@@ -53,51 +54,11 @@ function webOrigin(url: URL) {
 const websiteOrigin = webOrigin(website);
 const convexSiteOrigin = convexSite ? webOrigin(convexSite) : null;
 const convexOrigin = convex ? webOrigin(convex) : null;
-const extensionName = isLoopback(website) ? "SAPO (Local)" : "SAPO";
-const hostPermission = (url: URL) => `${url.protocol}//${url.hostname}/*`;
-const action = {
-    default_popup: "popup.html",
-    default_title: extensionName,
-    default_icon: "sapo-icon.png",
-};
-const permissions = ["activeTab", "contextMenus", "scripting", "storage"];
-const hosts = [
-    ...new Set(
-        [website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission),
-    ),
-];
-const optionalHosts = ["http://*/*", "https://*/*"];
-const policy = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none';";
-const manifest = {
-    name: extensionName,
-    version: "0.1.0",
-    description: "Translate or respell selected text on a webpage with SAPO.",
-    icons: { 128: "sapo-icon.png" },
-    options_ui: { page: "models.html", open_in_tab: true },
-    ...(firefox
-        ? {
-              // Firefox MV2 supports a persistent page for the in-memory GGUF worker.
-              manifest_version: 2,
-              browser_specific_settings: {
-                  gecko: { id: "selection@sapo.surf", strict_min_version: "140.0" },
-              },
-              browser_action: action,
-              background: { scripts: ["background.js"], persistent: true },
-              permissions: [...permissions, ...hosts],
-              optional_permissions: optionalHosts,
-              content_security_policy: policy,
-          }
-        : {
-              manifest_version: 3,
-              minimum_chrome_version: "137",
-              action,
-              background: { service_worker: "background.js" },
-              permissions: [...permissions, "offscreen"],
-              host_permissions: hosts,
-              optional_host_permissions: optionalHosts,
-              content_security_policy: { extension_pages: policy },
-          }),
-};
+const manifest = createManifest(
+    firefox ? "firefox" : "chrome",
+    isLoopback(website) ? "SAPO (Local)" : "SAPO",
+    [website, ...(convexSite && convex ? [convexSite, convex] : [])],
+);
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });

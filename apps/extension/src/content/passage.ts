@@ -23,6 +23,7 @@ export interface Passage {
     defaults?: SelectionDefaults;
     loadingDefaults?: boolean;
     port?: chrome.runtime.Port;
+    heartbeat?: ReturnType<typeof setInterval>;
     working?: Operation;
     requestPhase?: "checking-access" | "running";
     preview?: string;

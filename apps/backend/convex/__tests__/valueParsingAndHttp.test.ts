@@ -43,7 +43,8 @@ describe("valueParsing", () => {
 describe("http/cors", () => {
     const originalClientOrigin = process.env.CLIENT_ORIGIN;
     const originalExtOrigins = process.env.SAPO_EXTENSION_ORIGINS;
-    const validExtOrigin = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const chromeOrigin = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const firefoxOrigin = "moz-extension://12345678-1234-4321-aaaa-123456789abc";
 
     beforeEach(() => {
         delete process.env.CLIENT_ORIGIN;
@@ -75,22 +76,28 @@ describe("http/cors", () => {
         expect(headers.get("Access-Control-Allow-Origin")).toBe("https://sapo.surf");
     });
 
-    it.each([validExtOrigin, "moz-extension://12345678-1234-4321-aaaa-123456789abc"])(
-        "scopes %s strictly to allowed AI routes",
-        (origin) => {
-            const translateReq = new Request(
-                `https://app.convex.site${HTTP_ROUTES.SAPOPINGUINO_TRANSLATE}`,
-                { headers: { Origin: origin } }
-            );
-            const reconcileReq = new Request(
-                `https://app.convex.site${HTTP_ROUTES.SUBSCRIPTION_RECONCILIATION}`,
-                { headers: { Origin: origin } }
-            );
+    it.each([chromeOrigin, firefoxOrigin])("scopes %s strictly to allowed AI routes", (origin) => {
+        const request = (path: string) =>
+            new Request(`https://app.convex.site${path}`, { headers: { Origin: origin } });
 
-            expect(isAllowedCorsRequest(translateReq)).toBe(false);
+        process.env.SAPO_EXTENSION_ORIGINS = origin === chromeOrigin ? firefoxOrigin : chromeOrigin;
+        expect(isAllowedCorsRequest(request(HTTP_ROUTES.SAPOPINGUINO_TRANSLATE))).toBe(false);
+
+        process.env.SAPO_EXTENSION_ORIGINS = `${chromeOrigin}, ${firefoxOrigin}/`;
+        for (const path of [HTTP_ROUTES.SAPOPINGUINO_TRANSLATE, HTTP_ROUTES.SAPOPINGUINO_RESPELL]) {
+            expect(getAllowedCorsOrigin(request(path))).toBe(origin);
+        }
+        expect(isAllowedCorsRequest(request(HTTP_ROUTES.SUBSCRIPTION_RECONCILIATION))).toBe(false);
+    });
+
+    it.each(["moz-extension://selection@sapo.surf", "moz-extension://*", `${firefoxOrigin}/page`])(
+        "rejects malformed Firefox origins even when configured: %s",
+        (origin) => {
             process.env.SAPO_EXTENSION_ORIGINS = origin;
-            expect(isAllowedCorsRequest(translateReq)).toBe(true);
-            expect(isAllowedCorsRequest(reconcileReq)).toBe(false);
+            const request = new Request(`https://app.convex.site${HTTP_ROUTES.SAPOPINGUINO_RESPELL}`, {
+                headers: { Origin: origin },
+            });
+            expect(isAllowedCorsRequest(request)).toBe(false);
         }
     );
 });
