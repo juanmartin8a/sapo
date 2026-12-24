@@ -22,7 +22,7 @@
         "com.apple.developer.kernel.extended-virtual-addressing": true,
         "com.apple.developer.kernel.increased-memory-limit": true
       },
-      "buildNumber": "2",
+      "buildNumber": "3",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }

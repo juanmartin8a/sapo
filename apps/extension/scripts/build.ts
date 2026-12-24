@@ -4,7 +4,8 @@ import { packageWllamaWorker } from "./wllama-build";
 
 const root = new URL("../", import.meta.url);
 const web = new URL("../../web/", import.meta.url);
-const output = new URL("./dist/", root);
+const firefox = process.argv.includes("--firefox");
+const output = new URL(firefox ? "./dist-firefox/" : "./dist/", root);
 const webEnvironment = await readFile(new URL(".env.local", web), "utf8").catch(() => "");
 const website = new URL(process.env.SAPO_EXTENSION_WEBSITE_URL ?? "http://127.0.0.1:3000");
 const useEnvironment = process.env.VITE_CONVEX_SITE_URL || process.env.VITE_CONVEX_URL;
@@ -54,31 +55,48 @@ const convexSiteOrigin = convexSite ? webOrigin(convexSite) : null;
 const convexOrigin = convex ? webOrigin(convex) : null;
 const extensionName = isLoopback(website) ? "SAPO (Local)" : "SAPO";
 const hostPermission = (url: URL) => `${url.protocol}//${url.hostname}/*`;
+const action = {
+    default_popup: "popup.html",
+    default_title: extensionName,
+    default_icon: "sapo-icon.png",
+};
+const permissions = ["activeTab", "contextMenus", "scripting", "storage"];
+const hosts = [
+    ...new Set(
+        [website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission),
+    ),
+];
+const optionalHosts = ["http://*/*", "https://*/*"];
+const policy = "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none';";
 const manifest = {
-    manifest_version: 3,
     name: extensionName,
     version: "0.1.0",
     description: "Translate or respell selected text on a webpage with SAPO.",
-    minimum_chrome_version: "137",
-    action: {
-        default_popup: "popup.html",
-        default_title: extensionName,
-        default_icon: "sapo-icon.png",
-    },
     icons: { 128: "sapo-icon.png" },
-    background: { service_worker: "background.js" },
     options_ui: { page: "models.html", open_in_tab: true },
-    permissions: ["activeTab", "contextMenus", "offscreen", "scripting", "storage"],
-    host_permissions: [
-        ...new Set(
-            [website, ...(convexSite && convex ? [convexSite, convex] : [])].map(hostPermission),
-        ),
-    ],
-    optional_host_permissions: ["http://*/*", "https://*/*"],
-    content_security_policy: {
-        extension_pages:
-            "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none';",
-    },
+    ...(firefox
+        ? {
+              // Firefox MV2 supports a persistent page for the in-memory GGUF worker.
+              manifest_version: 2,
+              browser_specific_settings: {
+                  gecko: { id: "selection@sapo.surf", strict_min_version: "140.0" },
+              },
+              browser_action: action,
+              background: { scripts: ["background.js"], persistent: true },
+              permissions: [...permissions, ...hosts],
+              optional_permissions: optionalHosts,
+              content_security_policy: policy,
+          }
+        : {
+              manifest_version: 3,
+              minimum_chrome_version: "137",
+              action,
+              background: { service_worker: "background.js" },
+              permissions: [...permissions, "offscreen"],
+              host_permissions: hosts,
+              optional_host_permissions: optionalHosts,
+              content_security_policy: { extension_pages: policy },
+          }),
 };
 
 await rm(output, { recursive: true, force: true });
@@ -97,6 +115,8 @@ const build = await Bun.build({
     loader: { ".css": "text" },
     minify: { syntax: true, whitespace: true },
     define: {
+        ...(firefox ? { chrome: "browser", "globalThis.chrome": "globalThis.browser" } : {}),
+        SAPO_FIREFOX: JSON.stringify(firefox),
         SAPO_WEBSITE_ORIGIN: JSON.stringify(websiteOrigin),
         SAPO_CONVEX_SITE_ORIGIN: JSON.stringify(convexSiteOrigin),
         SAPO_CONVEX_ORIGIN: JSON.stringify(convexOrigin),
@@ -132,7 +152,7 @@ await Promise.all([
         new URL("wllama-LICENCE.txt", output),
     ),
 ]);
-console.log(`Built Chrome extension at ${fileURLToPath(output)}`);
+console.log(`Built ${firefox ? "Firefox" : "Chrome"} extension at ${fileURLToPath(output)}`);
 console.log(`Sign-in website: ${websiteOrigin}`);
 if (!convexSiteOrigin || !convexOrigin)
     console.log("Set VITE_CONVEX_SITE_URL and VITE_CONVEX_URL to enable online mode.");

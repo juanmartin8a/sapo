@@ -384,7 +384,10 @@ async function initialize() {
         if (
             incoming?.type === "account:recheck" &&
             sender.id === chrome.runtime.id &&
-            sender.url === chrome.runtime.getURL("background.js")
+            sender.url ===
+                chrome.runtime.getURL(
+                    SAPO_FIREFOX ? "_generated_background_page.html" : "background.js",
+                )
         ) {
             void loadAccount();
         }

@@ -43,6 +43,7 @@ let creating: Promise<void> | undefined;
 let settingsQueue = Promise.resolve();
 
 function enforceStorageAccess() {
+    if (SAPO_FIREFOX) return;
     void chrome.storage.local
         .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
         .catch(() => undefined);
@@ -59,19 +60,21 @@ function queueSettings<T>(operation: () => Promise<T>) {
     return task;
 }
 
-function existingModelRuntime() {
-    return chrome.runtime.getContexts({
+async function hasModelRuntime() {
+    if (SAPO_FIREFOX) return Boolean(document.getElementById("model-runtime"));
+    const contexts = await chrome.runtime.getContexts({
         contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
         documentUrls: [chrome.runtime.getURL(offscreenPath)],
     });
+    return contexts.length > 0;
 }
 
 async function browserModelStatus(): Promise<BrowserModelState> {
-    if (!(await existingModelRuntime()).length) return EMPTY_MODEL;
+    if (!(await hasModelRuntime())) return EMPTY_MODEL;
     try {
         return (await chrome.runtime.sendMessage({ type: "engine:status" })) ?? EMPTY_MODEL;
     } catch (error) {
-        if (!(await existingModelRuntime()).length) return EMPTY_MODEL;
+        if (!(await hasModelRuntime())) return EMPTY_MODEL;
         throw error;
     }
 }
@@ -117,7 +120,18 @@ async function selectionContext(): Promise<SelectionContext> {
 async function openModelRuntime() {
     if (creating) return creating;
     creating = (async () => {
-        if ((await existingModelRuntime()).length) return;
+        if (await hasModelRuntime()) return;
+        if (SAPO_FIREFOX) {
+            // Keep the existing messaging and file channel in a separate extension frame.
+            await new Promise<void>((resolve) => {
+                const frame = document.createElement("iframe");
+                frame.id = "model-runtime";
+                frame.src = chrome.runtime.getURL(offscreenPath);
+                frame.onload = () => resolve();
+                document.body.append(frame);
+            });
+            return;
+        }
         await chrome.offscreen.createDocument({
             url: offscreenPath,
             reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.BLOBS],
@@ -134,9 +148,22 @@ function sendSelectionMessage(tabId: number, message: ContentMessage) {
     return chrome.tabs.sendMessage(tabId, message, { frameId: 0 });
 }
 
+async function trySelectionMessage(tabId: number, message: ContentMessage) {
+    // Firefox logs a missing receiver even when we catch the rejected message.
+    if (SAPO_FIREFOX) {
+        const [frame] = await chrome.scripting.executeScript({
+            target: { tabId },
+            func: () =>
+                Boolean((globalThis as { sapoSelectionActive?: boolean }).sapoSelectionActive),
+        });
+        if (!frame?.result) return false;
+    }
+    return sendSelectionMessage(tabId, message);
+}
+
 async function useSelection(tabId: number, message: ContentMessage) {
     try {
-        if (await sendSelectionMessage(tabId, message)) return;
+        if (await trySelectionMessage(tabId, message)) return;
     } catch {
         // The first invocation on a page needs to inject the selection controls.
     }
@@ -150,24 +177,29 @@ chrome.runtime.onStartup.addListener(() => {
     enforceStorageAccess();
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-    enforceStorageAccess();
-    chrome.contextMenus.removeAll(() => {
-        const selectionOnly: chrome.contextMenus.CreateProperties = {
-            contexts: ["selection"],
-            documentUrlPatterns: ["https://*/*", "http://*/*"],
-        };
-        chrome.contextMenus.create({ ...selectionOnly, id: selectionMenuId, title: "S A P O" });
-        for (const [action, title] of SELECTION_ACTIONS) {
-            chrome.contextMenus.create({
-                ...selectionOnly,
-                id: `${selectionMenuId}-${action}`,
-                parentId: selectionMenuId,
-                title,
-            });
-        }
+async function registerMenus() {
+    await chrome.contextMenus.removeAll();
+    const selectionOnly: chrome.contextMenus.CreateProperties = {
+        contexts: ["selection"],
+        documentUrlPatterns: ["https://*/*", "http://*/*"],
+    };
+    chrome.contextMenus.create({ ...selectionOnly, id: selectionMenuId, title: "S A P O" });
+    for (const [action, title] of SELECTION_ACTIONS) {
+        chrome.contextMenus.create({
+            ...selectionOnly,
+            id: `${selectionMenuId}-${action}`,
+            parentId: selectionMenuId,
+            title,
+        });
+    }
+}
+
+if (SAPO_FIREFOX) void registerMenus();
+else
+    chrome.runtime.onInstalled.addListener(() => {
+        enforceStorageAccess();
+        void registerMenus();
     });
-});
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (tab?.id === undefined || info.editable || info.frameId) return;
@@ -235,7 +267,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 const tabId = tab?.id;
                 if (type === "tab:status") {
                     if (tabId === undefined) return false;
-                    const enabled = await sendSelectionMessage(tabId, {
+                    const enabled = await trySelectionMessage(tabId, {
                         type: "selection:status",
                     }).catch(() => false);
                     return enabled === true;

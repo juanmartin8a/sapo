@@ -75,21 +75,24 @@ describe("http/cors", () => {
         expect(headers.get("Access-Control-Allow-Origin")).toBe("https://sapo.surf");
     });
 
-    it("scopes extension origins strictly to AI translation and respelling routes", () => {
-        process.env.SAPO_EXTENSION_ORIGINS = validExtOrigin;
+    it.each([validExtOrigin, "moz-extension://12345678-1234-4321-aaaa-123456789abc"])(
+        "scopes %s strictly to allowed AI routes",
+        (origin) => {
+            const translateReq = new Request(
+                `https://app.convex.site${HTTP_ROUTES.SAPOPINGUINO_TRANSLATE}`,
+                { headers: { Origin: origin } }
+            );
+            const reconcileReq = new Request(
+                `https://app.convex.site${HTTP_ROUTES.SUBSCRIPTION_RECONCILIATION}`,
+                { headers: { Origin: origin } }
+            );
 
-        const translateReq = new Request(
-            `https://app.convex.site${HTTP_ROUTES.SAPOPINGUINO_TRANSLATE}`,
-            { headers: { Origin: validExtOrigin } }
-        );
-        const reconcileReq = new Request(
-            `https://app.convex.site${HTTP_ROUTES.SUBSCRIPTION_RECONCILIATION}`,
-            { headers: { Origin: validExtOrigin } }
-        );
-
-        expect(isAllowedCorsRequest(translateReq)).toBe(true);
-        expect(isAllowedCorsRequest(reconcileReq)).toBe(false);
-    });
+            expect(isAllowedCorsRequest(translateReq)).toBe(false);
+            process.env.SAPO_EXTENSION_ORIGINS = origin;
+            expect(isAllowedCorsRequest(translateReq)).toBe(true);
+            expect(isAllowedCorsRequest(reconcileReq)).toBe(false);
+        }
+    );
 });
 
 describe("http/requestBody", () => {

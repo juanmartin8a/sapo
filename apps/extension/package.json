@@ -3,6 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
+        "build:firefox": "bun scripts/build.ts --firefox",
         "build": "bun scripts/build.ts",
         "check": "tsc --noEmit",
         "typecheck": "tsc --noEmit",

@@ -8,7 +8,8 @@ type CorsHeadersOptions = {
     extraHeaders?: Record<string, string>;
 };
 
-const EXTENSION_ORIGIN_PATTERN = /^chrome-extension:\/\/[a-p]{32}$/;
+const EXTENSION_ORIGIN_PATTERN =
+    /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 
 function normalizeOrigin(origin: string): string {
     return origin.trim().replace(/\/+$/, "");

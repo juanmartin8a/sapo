@@ -26,6 +26,8 @@
     "lint": "bun run --filter \"*\" lint",
     "test": "bun run --filter \"*\" test",
     "build:web": "bun run --filter @sapo/web build",
+    "demo:extension": "bun apps/extension/scripts/local-demo.ts",
+    "build:firefox": "bun run --filter @sapo/extension build:firefox",
     "build:extension": "bun run --filter @sapo/extension build",
     "dev:app": "bun run --filter @sapo/web dev",
     "build:app": "bun run --filter @sapo/web build:node"

@@ -5,7 +5,7 @@ import globals from "globals";
 
 export default ts.config(
     {
-        ignores: ["node_modules/**", "dist/**"],
+        ignores: ["node_modules/**", "dist/**", "dist-firefox/**"],
     },
     js.configs.recommended,
     ...ts.configs.recommended,
